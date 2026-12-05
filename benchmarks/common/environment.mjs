@@ -72,7 +72,7 @@ export async function detectEnvironment() {
 
   // Test PostgreSQL
   try {
-    const pool = new pg.Pool({ connectionString: 'postgresql://amankashyap@localhost:5432/sandbox', connectionTimeoutMillis: 2000 });
+    const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL || 'postgresql://postgres@localhost:5432/sandbox', connectionTimeoutMillis: 2000 });
     const res = await pool.query('SELECT version()');
     if (res.rows && res.rows[0]) {
       env.services.postgres = {

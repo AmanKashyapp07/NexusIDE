@@ -76,7 +76,7 @@ export class CleanupManager {
    */
   static async cleanupPostgres(tableName = 'bench_file_updates') {
     try {
-      const pool = new pg.Pool({ connectionString: 'postgresql://amankashyap@localhost:5432/sandbox' });
+      const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL || 'postgresql://postgres@localhost:5432/sandbox' });
       await pool.query(`DROP TABLE IF EXISTS ${tableName}`);
       await pool.end();
     } catch {}

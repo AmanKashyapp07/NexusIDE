@@ -8,7 +8,7 @@ import dotenv from 'dotenv';
 // Ensure DATABASE_URL is set before db.ts initializes
 dotenv.config({ path: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../backend/.env') });
 if (!process.env.DATABASE_URL) {
-  process.env.DATABASE_URL = 'postgresql://amankashyap@localhost:5432/sandbox';
+  process.env.DATABASE_URL = 'postgresql://postgres@localhost:5432/sandbox';
 }
 
 import * as Y from 'yjs';
