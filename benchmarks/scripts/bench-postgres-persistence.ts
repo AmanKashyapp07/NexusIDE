@@ -8,7 +8,7 @@ import dotenv from 'dotenv';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, '../../backend/.env') });
 if (!process.env.DATABASE_URL) {
-  process.env.DATABASE_URL = 'postgresql://amankashyap@localhost:5432/sandbox';
+  process.env.DATABASE_URL = 'postgresql://postgres@localhost:5432/sandbox';
 }
 
 import { Pool } from 'pg';

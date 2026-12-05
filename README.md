@@ -2,99 +2,110 @@
 
 # NexusIDE
 
-### Collaborative In-Browser IDE & Development Environment
+### Collaborative In-Browser IDE & Sandboxed Development Environment
 
-**Real-Time CRDT Collaboration** • **Docker Sandboxes** • **Interactive Terminals** • **Language Server Protocol** • **Local-First Architecture**
+**Real-Time Yjs CRDTs** • **Pre-Warmed Docker Sandboxes** • **Interactive `/dev/pts` Terminals** • **Merkle DAG Snapshots** • **LSP Diagnostics**
 
-[View Repository](https://github.com/AmanKashyapp07/NexusIDE) · [Report Issue](https://github.com/AmanKashyapp07/NexusIDE/issues)
+[![TypeScript](https://img.shields.io/badge/TypeScript-6.0-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
+[![Node.js](https://img.shields.io/badge/Node.js-18%2B-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
+[![Yjs](https://img.shields.io/badge/CRDT-Yjs-FF6B6B)](https://github.com/yjs/yjs)
+[![Docker](https://img.shields.io/badge/Sandbox-Docker_cgroups-2496ED?logo=docker&logoColor=white)](https://www.docker.com/)
+[![Redis](https://img.shields.io/badge/Cache%20%26%20Mesh-Redis_7-DC382D?logo=redis&logoColor=white)](https://redis.io/)
+[![PostgreSQL](https://img.shields.io/badge/Storage-PostgreSQL_16-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![Vitest](https://img.shields.io/badge/Tests-383_Passing-6E9F18?logo=vitest&logoColor=white)](https://vitest.dev/)
 
----
+[View Repository](https://github.com/AmanKashyapp07/NexusIDE) · [Benchmark Report](./benchmarks/BENCHMARK_REPORT.md) · [Report Issue](https://github.com/AmanKashyapp07/NexusIDE/issues)
 
 </div>
 
-**NexusIDE** is a collaborative, web-based software development environment running locally. It combines the editing experience of **Monaco Editor** (the engine powering Visual Studio Code), the conflict-free multiplayer collaboration of **Yjs CRDTs**, and private, interactive **Docker-backed Linux terminals** into a unified browser interface.
+### At-a-Glance Performance Highlights
 
-Multiple developers can write code together in real time, observe collaborator cursor movements and selections live, execute shell programs in private interactive terminals, and inspect Git-style version snapshots without environment friction.
-
----
-
-## Why I Built This
-
-Setting up local development environments often introduces friction. When teams or peers collaborate on code, they lose time installing mismatched toolchains, diagnosing OS differences, and resolving manual merge conflicts.
-
-I built NexusIDE to make collaborative software development clean, immediate, and technically robust:
-- **Zero-Friction Collaboration:** Open a workspace URL locally in two separate browser sessions and start pair-programming immediately.
-- **Conflict-Free State:** Edit documents concurrently with deterministic convergence powered by CRDTs.
-- **Resource-Efficient Sandboxing:** Share a single workspace filesystem while providing each collaborator an independent pseudo-terminal (PTY) session.
-- **Container Isolation:** Execute untrusted user code inside isolated Docker containers with memory, CPU, and process limits.
+| Subsystem | Verified Metric (Tier A / B) | Baseline | Engineering Mechanism |
+| :--- | :--- | :--- | :--- |
+| **Warm Docker Sandbox Checkout** | **0.326 ms** median (**363× speedup**) | 118.5 ms cold boot | Pre-warmed `sandbox-dev-env:latest` queue with cgroup limits ([`pool.ts`](backend/src/sandbox/pool.ts)) |
+| **Redis Write-Behind Burst Ingestion** | **0.24 ms** for 500 updates (**52× speedup**, `1.53M updates/s`) | 12.61 ms sequential | `O(1)` Redis List pipeline + 1s `Y.mergeUpdates` batch flush ([`crdtWriteBehind.service.ts`](backend/src/services/crdtWriteBehind.service.ts)) |
+| **10-Client CRDT Convergence** | **37.97 ms** median (**7.85 ms** for 2 clients) | — | `WSSharedDoc` (`gc: false`) + 16ms awareness batching ([`yjsSyncEngine.service.ts`](backend/src/services/yjsSyncEngine.service.ts)) |
+| **PTY Stream Multiplexing** | **99.6%** WebSocket frame reduction (1,000 → 4 frames) | 1,000 unbuffered frames | `10 ms` / `16 KB` coalescing + `64 KB` backpressure pause ([`terminalStreamBuffer.ts`](backend/src/terminal/terminalStreamBuffer.ts)) |
+| **Merkle DAG CAS Snapshot** | **0.0788 ms** for 100 files (**61.4%** storage saved) | Naive full-tree copy | SHA-256 content-addressable blobs/trees + worker offload ([`cas.service.ts`](backend/src/services/cas.service.ts)) |
 
 ---
 
 ## Table of Contents
 
-- [Core Capabilities](#core-capabilities)
-- [Tech Stack](#tech-stack)
+- [Core Capabilities & Tech Stack](#core-capabilities--tech-stack)
+- [Quickstart (Run Locally)](#quickstart-run-locally)
 - [System Architecture](#system-architecture)
-  - [01 — High-Level System Architecture](#01--high-level-system-architecture)
-  - [02 — Real-Time Collaboration Flow](#02--real-time-collaboration-flow)
-  - [03 — Docker Sandbox & Terminal Architecture](#03--docker-sandbox--terminal-architecture)
-  - [04 — Snapshot & Versioning Architecture](#04--snapshot--versioning-architecture)
 - [Deep-Dive Engineering Highlights](#deep-dive-engineering-highlights)
   - [1. Decentralized CRDT Synchronization & YATA Monotonic Semilattice](#1-decentralized-crdt-synchronization--yata-monotonic-semilattice)
   - [2. Multi-Tier Persistence & Velocity-Scaled Write-Behind Buffer](#2-multi-tier-persistence--velocity-scaled-write-behind-buffer)
   - [3. Redis Cluster Mesh & Distributed Concurrency Coordination](#3-redis-cluster-mesh--distributed-concurrency-coordination)
-  - [4. Warm Container Pool & Linux cgroups v2 Sandboxing](#4-warm-container-pool--linux-cgroups-v2-sandboxing)
+  - [4. Warm Container Pool & Linux cgroups Sandboxing](#4-warm-container-pool--linux-cgroups-sandboxing)
   - [5. High-Throughput PTY Stream Multiplexing & Adaptive Backpressure](#5-high-throughput-pty-stream-multiplexing--adaptive-backpressure)
-  - [6. Bit-Packed Binary Cursor Codec (96.8% Bandwidth Reduction)](#6-bit-packed-binary-cursor-codec-968-bandwidth-reduction)
+  - [6. Bit-Packed Binary Cursor Codec (Experimental Prototype)](#6-bit-packed-binary-cursor-codec-experimental-prototype)
   - [7. Git-Style Merkle DAG Content-Addressable Storage (CAS)](#7-git-style-merkle-dag-content-addressable-storage-cas)
   - [8. Multi-Tier Caching Architecture & Read Path Optimization](#8-multi-tier-caching-architecture--read-path-optimization)
 - [Performance Benchmarks & Empirical Scorecard](#performance-benchmarks--empirical-scorecard)
-- [Future Roadmap](#future-roadmap)
-- [License](#license)
+- [Future Roadmap & License](#future-roadmap--license)
 
 ---
 
-## Core Capabilities
+## Core Capabilities & Tech Stack
 
-### 1. Multiplayer Real-Time Collaborative Editing
-Type concurrently in the same file across multiple sessions. Edits merge deterministically using Yjs CRDTs without central locking or overwriting, complemented by live collaborator presence tags and color-coded cursors.
-
-### 2. Isolated Interactive Terminals
-Each collaborator is allocated an independent interactive Linux terminal session (`bash` via `node-pty`) inside the workspace container. Teammates can run tests, compile code, or inspect outputs without interfering with each other's terminal state.
-
-### 3. Monaco Editor Integration
-Powered by Monaco Editor, providing desktop-grade syntax highlighting, multi-cursor editing, bracket matching, code folding, and configurable keybindings.
-
-### 4. Language Server Protocol (LSP)
-Intelligent code completion, hover documentation, and real-time syntax diagnostic squiggles delivered over WebSockets for TypeScript, JavaScript, and Python.
-
-### 5. Interactive Keystroke Timelapse
-A deterministic timeline replay engine allowing developers to scrub backward and forward through document history keystroke-by-keystroke to inspect code evolution.
-
-### 6. Visual 3-Way Merge Conflict Resolver
-Visual diff and conflict resolution interface allowing side-by-side comparison of conflicting versions with one-click resolution.
-
-### 7. Role-Based Access Control (RBAC)
-Workspace permissions enforced across REST, WebSocket, and terminal layers:
-- **Viewer:** Read-only document inspection and real-time edit observation.
-- **Editor:** File authoring, collaborative editing, and terminal execution.
-- **Owner:** Workspace configuration, file deletion, and collaborator invitation management.
-
-> [!NOTE]
-> **Deterministic Demonstration Configuration:** To guarantee zero external network dependencies and rock-solid reliability during live demonstrations and technical interviews, experimental or network-dependent modules (such as cloud container LSP and third-party OAuth) are gated behind explicit boolean feature flags (`ENABLE_CONTAINER_LSP`, `ENABLE_WEB_PREVIEW`, `ENABLE_CONFLICT_RESOLVER`, `ENABLE_TIMELAPSE`, `ENABLE_GITHUB_OAUTH`). This ensures 100% offline-resilient, deterministic execution.
-
----
-
-## Tech Stack
+**NexusIDE** combines **Monaco Editor**, **Yjs CRDTs**, and **Docker-backed Linux terminals** into a single-port (`:4000`) collaborative workspace:
+- **Multiplayer CRDT Editing & RBAC:** Deterministic conflict-free edits, live cursors, keystroke timelapse replay, visual 3-way conflict resolver, and Viewer/Editor/Owner enforcement across REST, WebSocket, and PTY layers.
+- **Isolated Interactive Terminals & LSP:** Dedicated `/dev/pts` bash sessions per collaborator inside a shared workspace container, plus WebSocket LSP diagnostics for TypeScript, JavaScript, and Python.
 
 | Layer | Technologies |
 | :--- | :--- |
-| **Frontend** | React 19, TypeScript, Tailwind CSS, Monaco Editor, xterm.js, Vite |
-| **Backend** | Node.js, Express, WebSockets (`ws`), Socket.io |
-| **Real-Time Collaboration** | Yjs (CRDTs), Redis Pub/Sub, Custom Binary Cursor Codec |
-| **Storage & Caching** | PostgreSQL 16 (Binary State Vectors, Covering B-Tree Indexes), Redis 7 |
-| **Compute & Sandboxing** | Docker Engine API (`dockerode`), Linux PTYs (`/dev/pts`), cgroups v2 |
-| **Testing** | Vitest, fast-check (property-based fuzzing), Playwright (E2E) |
+| **Frontend** | React 19, TypeScript, Tailwind CSS v4, Monaco Editor (`@monaco-editor/react`), `xterm.js` (WebGL), Vite |
+| **Backend** | Node.js, Express 5, Raw WebSockets (`ws`), Socket.IO |
+| **Real-Time Collaboration** | Yjs (CRDTs), Redis Pub/Sub Mesh, Redlock-style Distributed Mutex |
+| **Storage & Caching** | PostgreSQL 16 (Binary `BYTEA` State Vectors, Covering B-Tree Indexes), Redis 7 |
+| **Compute & Sandboxing** | Docker Engine API (`dockerode`), Linux PTYs (`/dev/pts`), CGroup Resource Quotas |
+| **Testing & Benchmarks** | Vitest (383 tests), `fast-check` (property-based fuzzing), Playwright (E2E), `tsx` Benchmark Suite |
+
+---
+
+## Quickstart (Run Locally)
+
+### Prerequisites
+- **Node.js** `v18+` and **npm**
+- **Docker** (for PostgreSQL/Redis via Compose and sandboxed terminals; editor & CRDT sync still run in degraded mode if Docker is stopped)
+- **PostgreSQL 16** & **Redis 7** (provided via `docker-compose.yml` or local services)
+
+### Start in Under 2 Minutes
+
+```bash
+# 1. Start PostgreSQL 16 (auto-loads database/schema.sql) and Redis 7
+docker compose up -d
+
+# 2. (Optional) Copy env template — `npm run dev` auto-creates backend/.env & frontend/.env if missing
+cp .env.example backend/.env
+
+# 3. Install dependencies, verify schema, and start Backend (:4000) + Frontend (:5173)
+npm run dev
+```
+
+Open **`http://localhost:5173/ide`** in two browser windows (normal + incognito) and sign in with the local demo credentials (`demo` / `test`) to test real-time multiplayer editing and isolated terminals.
+
+### Tests, Typecheck & Benchmarks
+
+```bash
+# Typecheck backend + frontend
+npm run typecheck
+
+# Run unit & integration test suites (128 backend + 14 frontend Vitest files)
+npm run test:all
+
+# Run individual production benchmarks (requires running Postgres, Redis, and Docker)
+npm run bench:pool
+npm run bench:terminal
+npm run bench:redis
+npm run bench:postgres
+npm run bench:crdt
+npm run bench:cas
+```
 
 ---
 
@@ -103,17 +114,11 @@ Workspace permissions enforced across REST, WebSocket, and terminal layers:
 ### 01 — High-Level System Architecture
 ![NexusIDE High-Level System Architecture](./NexusIDE%20System%20Architecture%20Diagram.png)
 
----
-
 ### 02 — Real-Time Collaboration Flow
 ![NexusIDE Real-Time Collaboration Flow](./NexusIDE%20Real-Time%20Collaboration%20Flow.png)
 
----
-
 ### 03 — Docker Sandbox & Terminal Architecture
 ![NexusIDE Docker Sandbox & Terminal Architecture](./NexusIDE%20Docker%20Sandbox%20Architecture.png)
-
----
 
 ### 04 — Snapshot & Versioning Architecture
 ![NexusIDE Snapshot & Versioning Architecture](./NexusIDE%20Merkle%20DAG%20Versioning%20Workflow.png)
@@ -121,10 +126,6 @@ Workspace permissions enforced across REST, WebSocket, and terminal layers:
 ---
 
 ## Deep-Dive Engineering Highlights
-
-This section provides an in-depth breakdown of the distributed systems algorithms, concurrent data structures, memory safety boundaries, and performance optimizations engineered into NexusIDE.
-
----
 
 ### 1. Decentralized CRDT Synchronization & YATA Monotonic Semilattice
 
@@ -137,23 +138,11 @@ Client B (Clock: 15) ◄──[Diff B→A]──────── Server ◄─
                          └─────────────────────┘
 ```
 
-#### The Problem: Centralized Serialization Bottlenecks in Operational Transformation (OT)
-Classical collaborative engines (e.g., Google Docs) use Operational Transformation (OT). OT requires a single authoritative central server to sequence every keystroke, transform concurrent character offsets against a monotonic operation log, and issue synchronous acknowledgments. Under WAN network jitter or partitions, clients must buffer edits and await central transformation, leading to noticeable input latency and complex split-brain recovery.
-
-#### The Solution: YATA Conflict-Free Replicated Data Types
-NexusIDE models every file as a state-based CRDT using the YATA model via Yjs:
-- **Mathematical Convergence:** Every insertion generates a globally unique identifier `(client_id, clock_seq)` anchored between two origin references `(left_origin, right_origin)`. Operations form a **join-semilattice** possessing mathematical **commutativity**, **associativity**, and **idempotency**:
-  $$\text{State}(A \cup B) = \text{State}(B \cup A)$$
-  Any two clients that have received the same set of updates arrive at the exact same document state, regardless of message arrival order or network routing.
-- **2-Step State Vector Handshake:** When a client joins or reconnects after an outage, synchronization occurs via a minimal 2-step handshake:
-  1. Client transmits its local state vector (a compact byte array mapping `client_id → max_clock`).
-  2. Server compares the client vector against the document's canonical vector, computes only the missing delta slice using `Y.encodeStateAsUpdate(doc, clientStateVector)`, and returns the delta.
-- **Historical Attribution via Tombstone Preservation (`gc: false`):**
-  In [`yjsSyncEngine.service.ts`](backend/src/services/yjsSyncEngine.service.ts), `super({ gc: false })` explicitly disables internal garbage collection. Deleted characters are converted to lightweight immutable tombstones rather than pruned. This architectural choice preserves character origin metadata, enabling line-level author attribution and git-blame tracking without maintaining separate audit tables.
-- **V8 Shared Memory Offset Boundary Safety:**
-  Node.js `Buffer.slice()` shares underlying memory with its parent `ArrayBuffer`. Passing sliced buffers to WebAssembly or typed array constructors without explicit offset boundaries causes memory corruption. NexusIDE strictly enforces 3-argument typed array initialization across all network decoders:
+- **Mathematical Convergence:** Every insertion in Yjs generates `(client_id, clock_seq)` anchored between `(left_origin, right_origin)`. Operations form a join-semilattice ($\text{State}(A \cup B) = \text{State}(B \cup A)$), guaranteeing identical document state regardless of arrival order.
+- **2-Step State Vector Handshake:** Reconnecting clients send a compact state vector (`client_id → max_clock`), and the server responds only with the missing delta via `Y.encodeStateAsUpdate(doc, clientStateVector)`.
+- **Tombstone Preservation (`gc: false`):** [`yjsSyncEngine.service.ts`](backend/src/services/yjsSyncEngine.service.ts) instantiates `super({ gc: false })` so deleted characters remain as immutable tombstones for keystroke timelapse and blame attribution (periodically compacted by [`crdtCompactor.service.ts`](backend/src/services/crdtCompactor.service.ts)).
+- **V8 ArrayBuffer Offset Safety:** All network decoders construct typed views with explicit byte boundaries to prevent V8 shared-buffer corruption:
   ```typescript
-  // Enforces exact byte offset boundaries across V8 ArrayBuffer slices
   const binaryPayload = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
   Y.applyUpdate(doc, binaryPayload);
   ```
@@ -174,14 +163,9 @@ NexusIDE models every file as a state-based CRDT using the YATA model via Yjs:
                                   [AdaptivePersistenceDebouncer]
 ```
 
-#### The Problem: Write Amplification & Pool Starvation
-A team of 4 developers typing actively generates 20 to 50 keystroke events per second. Writing each keystroke synchronously to PostgreSQL via relational `UPDATE files SET content = ...` produces severe write amplification, connection pool starvation, and database lock contention.
+Writing every keystroke directly to PostgreSQL causes severe write amplification and connection pool starvation. NexusIDE decouples editor latency from disk persistence in two layers:
 
-#### The Solution: Velocity-Adaptive Debouncing & Redis Write-Behind
-NexusIDE decouples user-facing editor responsiveness from disk persistence through a two-phase buffering architecture:
-
-1. **Sub-Millisecond Redis Write-Behind (`crdtWriteBehind.service.ts`):**
-   Incoming binary updates are pushed to a Redis List (`crdt:buffer:${fileId}`) in under **0.3 milliseconds** via non-blocking pipelines:
+1. **Sub-Millisecond Redis Write-Behind ([`crdtWriteBehind.service.ts`](backend/src/services/crdtWriteBehind.service.ts)):** Incoming binary updates push into a Redis List (`crdt:buffer:${fileId}`) via non-blocking pipelines, then a 1,000ms background worker merges queued deltas with `Y.mergeUpdates` into a single `BYTEA` row in `file_updates`.
    ```typescript
    const pipeline = redis.pipeline();
    pipeline.rpush(bufferKey, hexPayload);
@@ -189,58 +173,25 @@ NexusIDE decouples user-facing editor responsiveness from disk persistence throu
    pipeline.expire(bufferKey, 3600);
    await pipeline.exec();
    ```
-   A background worker drains dirty file keys every 1,000ms, batching hundreds of buffered keystroke deltas into a single multi-row SQL insert against `file_updates`.
-
-2. **Velocity-Scaled Debouncer (`AdaptivePersistenceDebouncer`):**
-   Document state vector checkpoints to the `files` table are scheduled using a dynamic sliding-window velocity algorithm:
-   - **300ms:** Applied during brief typing pauses to commit idle state quickly.
-   - **800ms:** Standard typing pace (1–3 edits/sec).
-   - **2,500ms:** Applied during sustained bursts (>5 edits/sec) to coalesce updates.
-   - **5,000ms Hard Ceiling:** Enforces a mandatory write-behind flush regardless of typing velocity, bounding maximum data loss to 5 seconds in the event of an ungraceful host power failure.
-
-**Result:** Slashes PostgreSQL write transactions by **over 75% to 95%** while maintaining sub-millisecond editor responsiveness.
+2. **Velocity-Scaled Debouncer ([`adaptiveDebouncer.service.ts`](backend/src/services/adaptiveDebouncer.service.ts)):** Schedules `files` table state-vector checkpoints dynamically—`300 ms` on idle pauses, `800 ms` during normal typing, `2,500 ms` during bursts (`>5 edits/sec`), with a **5,000 ms hard ceiling** bounding worst-case data loss.
 
 ---
 
 ### 3. Redis Cluster Mesh & Distributed Concurrency Coordination
 
 ```
-[Server Node 1] ──► PUBLISH workspace:doc:update ──► [Redis Cluster Bus]
-      ▲                                                      │
-      │ (Drop: origin == self)                               │
-      └──────────────────────────────────────────────────────┴──► [Server Node 2]
+[Server Node 1] ──► PUBLISH yjs:update:* ──► [Redis Pub/Sub Mesh]
+      ▲                                               │
+      │ (Drop: origin == self)                        │
+      └───────────────────────────────────────────────┴──► [Server Node 2]
 ```
 
-#### Split-Brain Echo Loop Prevention
-When multiple backend server instances scale horizontally behind a load balancer, document edits must broadcast across all nodes. Without origin tracking, Node 1 publishing an update to Redis would cause Node 2 to re-publish that same update back to Redis, triggering an infinite broadcast storm.
-
-NexusIDE tags every CRDT network frame with explicit origin metadata:
-```typescript
-// Distinguish client keystrokes from Redis mesh broadcasts
-if (origin === 'redis-cluster' || origin === POD_ID) {
-  return; // Drop echo frame immediately
-}
-publishYjsUpdate(workspaceId, fileId, updatePayload, POD_ID);
-```
-
-#### Distributed Mutex via Redlock (`distributedLock.service.ts`)
-To coordinate debounced database flushes across horizontally scaled nodes, the active server acquires an atomic Redis mutex with a bounded 8,000ms TTL:
-```typescript
-const acquired = await redisPublisher.set(lockKey, POD_ID, 'PX', ttlMs, 'NX');
-```
-Lock release executes an atomic Lua script ensuring that a pod only releases locks it currently owns:
-```lua
-if redis.call("get", KEYS[1]) == ARGV[1] then
-  return redis.call("del", KEYS[1])
-else
-  return 0
-end
-```
-If Redis is temporarily offline, the service automatically falls back to an in-memory lock set (`inMemoryLocks`), ensuring single-node development environments operate seamlessly without infrastructure dependencies.
+- **Echo-Loop Prevention:** Every cross-node CRDT broadcast tags its `POD_ID` origin (`if (origin === 'redis-cluster' || origin === POD_ID) return;`) to prevent infinite Pub/Sub storms.
+- **Distributed Mutex via Redlock ([`distributedLock.service.ts`](backend/src/services/distributedLock.service.ts)):** Coordinates PostgreSQL flushes across pods using `SET lockKey POD_ID PX ttlMs NX` and an atomic Lua unlock script (`if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("del", KEYS[1]) else return 0 end`). Falls back to an in-memory mutex set (`inMemoryLocks`) when Redis is unreachable.
 
 ---
 
-### 4. Warm Container Pool & Linux cgroups v2 Sandboxing
+### 4. Warm Container Pool & Linux cgroups Sandboxing
 
 ```
 [Container Request] ──► [WarmPoolManager]
@@ -250,21 +201,14 @@ If Redis is temporarily offline, the service automatically falls back to an in-m
                     │                   │
                  (YES)                 (NO)
                     │                   │
-          Assign Pre-Warmed Container  Spawn Cold Container
-             (Allocation <50ms)           (Wait 3–5s)
+          Pop Pre-Warmed Container  On-Demand Provision
+             (0.326 ms median)         (~111 ms fallback)
 ```
 
-#### Eliminating Container Cold Starts (`WarmPoolManager`)
-On-demand `docker run` provisioning introduces a 3 to 5 second latency penalty, disrupting the development workflow. NexusIDE implements a pre-warmed container pooling engine (`backend/src/sandbox/pool.ts`):
-- Maintains a pool of pre-booted, idle Docker containers running [`sandbox-dev-env:latest`](docker/Dockerfile.sandbox).
-- Workspace creation executes an atomic pool acquire: assigns an idle container, mounts the workspace filesystem bind mount, and attaches networking in **under 50 milliseconds**.
-- An asynchronous replenishment loop re-warms the pool in the background to sustain burst traffic.
-
-#### Host Protection via Linux cgroups v2 & Cap-Drop
-User-submitted terminal scripts present severe denial-of-service risks (e.g., fork bombs `:(){ :|:& };:` or memory exhaustion). NexusIDE enforces kernel-level isolation:
-- **Process Ceiling (`pids.max = 64`):** Halts process creation immediately when a fork bomb exceeds 64 processes, protecting the host PID table.
-- **Memory Ceiling (`memory.max = 268435456`):** Limits container RAM to 256MB. If user programs exceed this limit, the Linux kernel OOM killer triggers exclusively inside the container namespace without affecting host stability.
-- **Capability Dropping:** Containers run with dropped privileges (`CAP_SYS_ADMIN` dropped), preventing privilege escalation, raw socket manipulation, and namespace escape.
+On-demand container creation introduces cold-start latency. [`WarmPoolManager`](backend/src/sandbox/pool.ts) pre-boots idle `sandbox-dev-env:latest` containers (auto-built from the inline Alpine 3.20 + Node/Python/C++/LSP image definition if missing) with single-flight background replenishment and strict Linux CGroup quotas:
+- **Process Ceiling (`PidsLimit: 500`):** Bounds process creation inside each container to prevent fork bombs from exhausting the host PID table.
+- **Memory & Swap Ceiling (`Memory: 1 GB`, `MemorySwap: 1 GB`):** Caps RAM at `1024 MB` with zero swap burst so OOM kills stay isolated to the container.
+- **CPU & Ephemeral Scratch (`NanoCpus: 1.5 cores`, `Tmpfs: 256 MB`):** Caps CPU at `1.5` cores and mounts `/tmp` as `rw,exec,size=256m` tmpfs to avoid disk wear during compilation.
 
 ---
 
@@ -275,125 +219,76 @@ User-submitted terminal scripts present severe denial-of-service risks (e.g., fo
                              │
                       Backpressure (>64KB)?
                              │
-                        (Pause PTY)
+                        (Defer Flush)
 ```
 
-#### True Pseudo-Terminals (`/dev/pts`) vs Raw Pipes
-Many web-based IDEs pipe raw stdout/stderr streams to the browser. This breaks interactive shell utilities (`top`, `vim`, `nano`, interactive CLI prompts) that depend on ANSI escape sequences, raw input mode, and window size negotiation.
-
-NexusIDE allocates a true `/dev/pts` device via Dockerode:
-- **VT100 & ANSI Sequence Support:** Full support for cursor movement, clearing lines, color palettes, and raw keyboard input.
-- **Window Resize Propagation:** Terminal resize events in the browser capture columns and rows from xterm.js and transmit a binary resize control frame over WebSocket, executing `container.resize({ h, w })` (POSIX `SIGWINCH`).
-
-#### High-Throughput Stream Coalescing (`TerminalStreamBuffer`)
-High-frequency output (e.g., `find /`, compilation logs, running tests) emits thousands of 10-byte chunks per second. Sending each chunk as an individual WebSocket frame overwhelms the Node.js event loop and freezes the browser DOM.
-
-[`TerminalStreamBuffer`](backend/src/terminal/terminalStreamBuffer.ts) coalesces micro-chunks into batched 10ms or 16KB WebSocket frames:
-```typescript
-// Coalesce rapid PTY bursts into 16KB / 10ms micro-batches
-if (this.currentBytes >= this.maxBatchBytes || this.maxBatchMs === 0) {
-  this.flush();
-}
-```
-If the client socket's buffered amount exceeds 64KB (`ws.bufferedAmount > 65536`), the buffer pauses reading from the container stream until the transport drains, preventing server memory bloat.
+- **True `/dev/pts` Devices:** Supports full VT100/ANSI escape sequences (`vim`, `top`, interactive CLIs) and POSIX `SIGWINCH` window resize propagation (`container.resize({ h, w })`).
+- **Frame Coalescing & Backpressure ([`TerminalStreamBuffer`](backend/src/terminal/terminalStreamBuffer.ts)):** Batches rapid micro-chunks into `10 ms` or `16 KB` WebSocket frames and defers flushing whenever `ws.bufferedAmount > 64 KB` (`65,536` bytes), preventing Node.js event-loop saturation and browser DOM freezes without dropping bytes.
 
 ---
 
-### 6. Bit-Packed Binary Cursor Codec (96.8% Bandwidth Reduction)
+### 6. Bit-Packed Binary Cursor Codec (Experimental Prototype)
 
 ```
-Standard JSON (250 Bytes):
-{"user":"usr_9a4f","line":142,"column":28,"selectionLength":12,"color":"#6366f1"}
+Standard JSON (~64–250 Bytes):
+{"user":"usr_9a4f","line":142,"column":28,"selectionLength":12}
 
-NexusIDE Bit-Packed Binary Codec (8 Bytes):
+Experimental Bit-Packed Binary Codec (8 Bytes):
 ┌──────────────┬──────────────┬──────────────┬──────────────────┐
 │ User Hash    │ Line Number  │ Column       │ Selection Length │
 │ (2 Bytes)    │ (2 Bytes)    │ (2 Bytes)    │ (2 Bytes)        │
 └──────────────┴──────────────┴──────────────┴──────────────────┘
 ```
 
-#### The Problem: JSON Awareness Overhead
-Collaborative cursor updates occur on every mouse movement and arrow key navigation. Transmitting JSON payloads (`{"user":"...","line":12,"column":4}`) generates ~250 bytes per event. In a workspace with 10 collaborators, cursor traffic rapidly saturates client bandwidth and triggers garbage collection pauses in the browser.
-
-#### The Solution: 8-Byte Binary Codec (`cursorCodec.service.ts`)
-NexusIDE packs cursor coordinates into an 8-byte binary layout:
-- **Bytes 0–1:** `uint16` 16-bit deterministic hash of the collaborator's user ID.
-- **Bytes 2–3:** `uint16` active line number ($0 \text{ to } 65,535$).
-- **Bytes 4–5:** `uint16` active column number ($0 \text{ to } 65,535$).
-- **Bytes 6–7:** `uint16` selection character length.
-
-**Impact:** Reduces network awareness bandwidth from ~250 bytes down to **8 bytes (96.8% bandwidth reduction)**, allowing silky-smooth 60fps cursor tracking even over high-latency cellular connections.
+[`cursorCodec.service.ts`](backend/src/services/cursorCodec.service.ts) is an **experimental Tier D microbenchmark** (not yet wired into live `websocketServer.service.ts` awareness, which uses JSON). It packs `(userHash, line, column, selectionLength)` into 8 bytes (`uint16` fields), achieving **88.23% payload reduction** and **27.28× faster batch decoding** at 100 users. Benchmark analysis also identified a 7.28% 16-bit birthday-paradox collision risk at 100 users and evaluated a zero-collision `RoomIdentityTable` and a 12-byte `uint32` format (`82.35%` reduction).
 
 ---
 
 ### 7. Git-Style Merkle DAG Content-Addressable Storage (CAS)
 
 ```
-[Snapshot Commit] (SHA-256 Commit Hash)
+[Snapshot Commit] (git_commits)
          │
          ▼
-    [Root Tree] (Canonical Sorted Directory)
+    [Root Tree] (git_trees — lexicographically sorted)
     ┌────┴───────────────────────────┐
     ▼                                ▼
-[File: main.py] (Blob Hash A)    [Subtree: /src] (Tree Hash B)
-                                         │
-                                         ▼
-                                 [File: utils.py] (Blob Hash C)
+[main.py] (git_blobs SHA-256)    [src/utils.py] (git_blobs SHA-256)
 ```
 
-#### Content-Addressable Storage Engine
-Rather than copying entire workspace directories to disk on each snapshot, NexusIDE models project history as an immutable Merkle Directed Acyclic Graph (DAG) in PostgreSQL:
-- **`git_blobs`:** Stores immutable file contents keyed by their cryptographic **SHA-256** hash.
-- **`git_trees`:** Stores directory manifests mapping filenames and permissions to child blob/tree hashes. Entries are sorted lexicographically before hashing to guarantee deterministic tree hashes regardless of filesystem traversal order.
-- **`git_commits`:** Stores snapshot metadata (author, timestamp, commit message, parent commit hash) pointing to the root tree hash.
-
-#### Zero-Copy Deduplication & Worker Offloading
-- **Deduplication:** When saving a snapshot where only 1 of 50 files changed, 49 files reuse their existing SHA-256 blob records with `ON CONFLICT DO NOTHING`. Only 1 new blob and updated tree nodes are inserted.
-- **Worker Thread Offloading:** Cryptographic SHA-256 hashing of large files is offloaded to a Node.js Worker Thread pool (`workerPool.service.ts`), ensuring CPU-intensive hashing never blocks the main event loop.
-- **Sub-10ms Atomic Rollback:** Restoring a snapshot executes an atomic root swap in PostgreSQL, syncs disk files into the container, and broadcasts a `snapshot-restored` event to active Yjs rooms, reverting every collaborator's Monaco editor model simultaneously in under 10 milliseconds.
+- **Content Deduplication ([`cas.service.ts`](backend/src/services/cas.service.ts)):** Files hash to `git_blobs` via SHA-256 and insert with `ON CONFLICT DO NOTHING`; directories sort entries deterministically by `name` and `path` before hashing into `git_trees`.
+- **Worker Thread Offloading ([`workerPool.service.ts`](backend/src/services/workerPool.service.ts)):** Workspaces with $>3$ files offload SHA-256 Merkle DAG construction to a bounded `worker_threads` pool ([`casWorker.js`](backend/src/workers/casWorker.js)) so snapshot hashing never blocks the main event loop.
 
 ---
 
 ### 8. Multi-Tier Caching Architecture & Read Path Optimization
 
 ```
-Read Request ──► [L1: In-Memory V8 Y.Doc] (0ms)
+Read Request ──► [L1: In-Memory V8 Y.Doc] (0 ms)
                         │ (Miss / Cold Boot)
                         ▼
-                 [L2: Redis Key-Value / Hashes] (<1ms)
+                 [L2: Redis 7 RAM Cache] (< 1 ms)
                         │ (Miss / Uncached)
                         ▼
-                 [L3: PostgreSQL 16 (Covering B-Trees)] (<5ms)
+                 [L3: PostgreSQL 16 (Covering B-Trees)] (< 5 ms)
 ```
-
-NexusIDE implements a 3-tier caching hierarchy across the entire read/write pipeline:
 
 | Tier | Technology | Contents | Latency | Eviction Policy |
 | :--- | :--- | :--- | :--- | :--- |
-| **L1** | Node.js V8 Process Memory | Active `WSSharedDoc` instances, WebSocket client maps | **0 ms** | 5-minute inactivity grace period after last disconnect |
-| **L2** | Redis 7 RAM Cache | Serialized Yjs state vectors, workspace file trees, user presence | **< 1 ms** | Explicit invalidation on file mutation + 1-hour safety TTL |
-| **L3** | PostgreSQL 16 | Durable state vectors, CAS Merkle blobs, workspace metadata | **< 5 ms** | Persistent relational disk storage |
-
-#### Covering B-Tree Index Optimization
-Relational tables utilize composite covering indexes to resolve high-frequency queries via Index-Only Scans:
-```sql
-CREATE INDEX idx_files_workspace_parent ON files(workspace_id, parent_id, type);
-CREATE INDEX idx_file_updates_file_seq ON file_updates(file_id, sequence_number ASC);
-CREATE INDEX idx_blobs_hash ON git_blobs(hash);
-```
-This ensures workspace file tree hydration and incremental update replay execute in constant time $O(\log N)$ without sequential table scans.
+| **L1** | Node.js V8 Memory | Active `WSSharedDoc` instances, WebSocket client maps | **0 ms** | 5-minute inactivity grace period after last disconnect |
+| **L2** | Redis 7 RAM | Serialized Yjs state vectors, workspace trees, presence | **< 1 ms** | Explicit invalidation on mutation + 1-hour safety TTL |
+| **L3** | PostgreSQL 16 | Durable `BYTEA` updates, CAS Merkle blobs, metadata | **< 5 ms** | Persistent storage with composite covering B-Tree indexes |
 
 ---
 
 ## Performance Benchmarks & Empirical Scorecard
 
-NexusIDE includes a statistically rigorous, automated benchmark suite under [`benchmarks/`](benchmarks/) measuring subsystem latencies, throughput capacities, and memory footprints against live production services (Docker daemon, Redis 8.8, PostgreSQL 14).
+Executed against live Docker 29.5.2, Redis 8.8.0, and PostgreSQL 14.20 on Apple M4 (`benchmarks/scripts/`). See [`benchmarks/BENCHMARK_REPORT.md`](benchmarks/BENCHMARK_REPORT.md) for full methodology, percentile distributions, and scope qualifications.
 
-All measurements follow a strict **Multi-Tiered Empirical Classification Standard**:
-- **Tier A — Production Component Integration**: Live Docker 29.5 daemon container checkouts (`pool.ts`), real Redis write-behind buffering and PostgreSQL persistence flushes (`crdtWriteBehind.service.ts`), and terminal stream buffer frame coalescing over loopback WebSocket TCP transport (`terminalStreamBuffer.ts`).
-- **Tier B — Infrastructure & Algorithm Benchmarks**: PostgreSQL raw and parameterized batch write throughput using an isolated pool matching production configuration, real multi-client WebSocket convergence using production `WSSharedDoc`, and Merkle DAG SHA-256 tree hashing, diffing, and deduplication (`cas.service.ts`).
-- **Tier C — Emulated Driver Interface Tests**: Terminal buffer backpressure throttling evaluated against socket driver buffer thresholds (`bufferedAmount`).
-- **Tier D — Experimental Prototypes & Microbenchmarks**: The 8-byte bit-packed cursor codec evaluated against JSON and prospective 12-byte / room-scoped migration designs, and in-memory Yjs CRDT tombstone growth under `gc: false`.
+- **Tier A — Production Component Integration:** Live Docker daemon checkouts, Redis write-behind + PostgreSQL flush, and loopback WebSocket PTY coalescing.
+- **Tier B — Infrastructure & Algorithm Benchmarks:** Dedicated PostgreSQL pool matching production config, multi-client `WSSharedDoc` WebSocket convergence, and `CASService` Merkle DAG operations.
+- **Tier C — Emulated Interface Tests:** Socket `bufferedAmount` backpressure throttling and drain delivery.
+- **Tier D — Experimental Prototypes & Microbenchmarks:** 8-byte/12-byte cursor codec and Yjs tombstone growth under `gc: false`.
 
 ### Production Performance Scorecard
 
@@ -408,64 +303,28 @@ All measurements follow a strict **Multi-Tiered Empirical Classification Standar
 | **Redis Write-Behind Buffer** | 500-Update Burst Ingestion | 12.61 ms (Sequential) | **0.24 ms** (Pipelined Batch) | **98.1% latency drop (52.0× speedup)** | **Tier A** (Live Redis 8.8) |
 | **Redis Write-Behind Buffer** | Database Write Coalescing | 50 separate SQL INSERTs | **1 coalesced row in 4.77 ms** | **98.0% write amplification reduction** | **Tier A** (Live Redis + PostgreSQL) |
 | **PostgreSQL Persistence** | 100-Update Parameterized Batch | 0.0905 ms / row (Single INSERT) | **0.00373 ms / row effective** | **267,932 rows/sec effective capacity** | **Tier B** (Direct SQL / Dedicated Pool) |
-| **PostgreSQL Persistence** | Concurrent Client Writes (5 workers)| N/A | **35,357 rows/sec** (14.14 ms burst) | **Zero transaction deadlocks** | **Tier B** (Direct SQL / Dedicated Pool) |
+| **PostgreSQL Persistence** | Concurrent Client Writes (5 workers) | N/A | **35,357 rows/sec** (14.14 ms burst) | **Zero transaction deadlocks** | **Tier B** (Direct SQL / Dedicated Pool) |
 | **Merkle DAG CAS Engine** | Snapshot Speed (100 Files) | Naive directory walk | **0.0788 ms** full DAG build | **12,685 DAGs/sec** | **Tier B** (Production Algorithm) |
 | **Merkle DAG CAS Engine** | Content Deduplication | 100 physical copies | **51 unique blobs** (50% duplicate tree) | **61.4% storage bytes saved** | **Tier B** (Production Algorithm) |
 | **Real-Time CRDT Sync** | Dynamic Multi-Client Convergence | N/A | **7.85 ms** (2 clients), **37.97 ms** (10 clients) | **100% bit-for-bit convergence** | **Tier B** (WSSharedDoc Harness) |
 | **CRDT Tombstone Growth** | Deletion State Inflation | 520 B (Fresh doc, 500 chars) | **1,040 B** (`gc: false`, 50% deleted) | **+100.0% tombstone expansion** | **Tier D** (In-Memory Engine Microbenchmark) |
-| **Binary Cursor Codec** | 100-User Payload Size | 6,798 Bytes (JSON) | **800 Bytes** (8-Byte) / **1,200 Bytes** (12-Byte) | **88.23% / 82.35% payload reduction** | **Tier D** (Experimental Prototype) |
+| **Binary Cursor Codec** | 100-User Payload Size | 6,798 Bytes (JSON) | **800 B** (8-Byte) / **1,200 B** (12-Byte) | **88.23% / 82.35% payload reduction** | **Tier D** (Experimental Prototype) |
 | **Binary Cursor Codec** | 100-User Batch Deserialization | 110.1K batch ops/s (JSON.parse) | **3.00M ops/s** (8-Byte) / **2.40M** (12-Byte) | **27.28× / 21.78× faster batch decoding** | **Tier D** (Experimental Prototype) |
 
-### Key Benchmark Discoveries & Engineering Decisions
+### Key Benchmark Discoveries
+1. **Warm Pool vs Cold Boot:** Pre-warming containers with `1.5` CPU, `1 GB` RAM, and `500` PID limits cuts checkout from **118.5 ms** to **0.326 ms** (363× faster), with **111.0 ms** non-blocking on-demand fallback when depleted.
+2. **PTY Coalescing:** Batching 1,000 × 64B bursts into 10ms windows cuts WebSocket frames by **99.6%** (`+5.15 ms` delta), staying well under the 16.7ms (60 FPS) perception threshold.
+3. **Write-Behind Coalescing:** Redis pipelining absorbs **1.53M updates/sec** and merges 50 edits into 1 SQL row in **4.77 ms** (98% fewer database writes).
+4. **CAS Deduplication:** Canonical SHA-256 Merkle DAGs build 100-file snapshots in **0.0788 ms** and cut storage by **61.4%** at 50% tree duplication.
 
-1. **Sub-Millisecond Container Checkout Eliminates Workspace Wait Time**:
-   - Pre-warming containers in RAM with cgroup quotas (`1.5 CPU cores`, `1 GB RAM`, `500 PID limit`) cuts workspace allocation latency from **118.5 ms** (cold boot median) to **0.326 ms** (326 µs, 363× faster). When the pool is exhausted, on-demand fallback provisions containers in **111.0 ms** without blocking or deadlocking.
-2. **PTY Micro-Batching Cuts WebSocket Overhead by 99.6%**:
-   - Coalescing high-velocity terminal bursts (1,000 chunks × 64B) into a 10ms micro-window reduces outgoing WebSocket frames from 1,000 down to **4 frames**, saving significant Node.js event-loop overhead and preventing client DOM canvas freezing while remaining well within interactive latency tolerances (+5.15ms).
-3. **Pipelined Write-Behind Coalescing Slashes Database IOPS by 98%**:
-   - Pipelined Redis queuing ingests **1,529,637 updates/sec** (0.00065ms/op), absorbing typing bursts with sub-millisecond responsiveness. Multi-delta flushes merge 50 buffered updates into a single compound SQL row in **4.77 ms**, cutting database write transactions by 98.0%.
-4. **Content-Addressable Deduplication Cuts Storage by 61.4%**:
-   - Canonical SHA-256 tree hashing constructs complete workspace snapshots across 100 files in **0.0788 ms** (12,685 DAGs/sec). On redundant file trees (50% duplication), CAS content addressing saves **61.4% storage bytes** via automatic blob deduplication.
-5. **Cursor Codec Architecture & Identity Trade-offs**:
-   - Prototyped bit-packed binary cursor streaming delivering **88.23% payload reduction** and **27.28× faster batch decoding** over JSON. Benchmark testing identified a 7.28% birthday-paradox collision probability for 16-bit user hashes at 100 collaborators, modeling two production migration paths: (a) a zero-collision room-scoped integer index table (`RoomIdentityTable`), and (b) a prospective 12-byte uint32 layout paired with external numeric ID allocation.
-
-### Reproducing the Benchmarks
-
-All benchmark scripts are fully automated, runnable via `tsx`, and store raw machine-readable JSON datasets in [`benchmarks/results/raw/`](benchmarks/results/raw/):
-
-```bash
-# Execute the complete automated benchmark suite
-npm run bench
-
-# Or execute individual component benchmarks:
-node backend/node_modules/tsx/dist/cli.mjs benchmarks/scripts/bench-container-pool.ts
-node backend/node_modules/tsx/dist/cli.mjs benchmarks/scripts/bench-terminal-buffer.ts
-node backend/node_modules/tsx/dist/cli.mjs benchmarks/scripts/bench-redis-writebehind.ts
-node backend/node_modules/tsx/dist/cli.mjs benchmarks/scripts/bench-postgres-persistence.ts
-node backend/node_modules/tsx/dist/cli.mjs benchmarks/scripts/bench-yjs-crdt.ts
-node backend/node_modules/tsx/dist/cli.mjs benchmarks/scripts/bench-merkle-dag.ts
-node backend/node_modules/tsx/dist/cli.mjs benchmarks/scripts/bench-cursor-codec.ts
-```
-
-For complete statistical methodologies, raw JSON outputs, percentile distributions, and architecture trade-offs, refer to the:
-- 📊 **[Comprehensive Benchmark Audit Report](benchmarks/BENCHMARK_REPORT.md)**
-- 🎯 **[Resume Metrics & Evidence Portfolio](benchmarks/RESUME_METRICS.md)**
-- 🛠️ **[Benchmark Reproduction Guide](benchmarks/README.md)**
+- 📊 **[Comprehensive Benchmark Audit Report](benchmarks/BENCHMARK_REPORT.md)** · 🛠️ **[Benchmark Reproduction Guide](benchmarks/README.md)** · 🎯 **[Resume Metrics](benchmarks/RESUME_METRICS.md)**
 
 ---
 
-## Future Roadmap
+## Future Roadmap & License
 
-1. **MicroVM Sandboxing (Firecracker / gVisor):** Evaluating hardware-isolated microVMs for enhanced multi-tenant security boundaries.
-2. **Client-Side WASM Formatters:** Running language linters and code formatters directly inside browser WebAssembly workers.
-3. **WebRTC Voice Channels:** Integrated peer-to-peer audio channels for direct pair-programming communication.
-4. **Inline Autocomplete Assistance:** Context-aware inline ghost text suggestions powered by local code completion models.
-
----
-
-## License
-
-This project is open source and available under the [MIT License](LICENSE).
+- **Roadmap:** MicroVM sandboxing (Firecracker / gVisor), client-side WASM formatters, WebRTC voice channels, and local inline code completion.
+- **License:** [MIT License](LICENSE)
 
 <div align="center">
 

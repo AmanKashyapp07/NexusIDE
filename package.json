@@ -13,6 +13,13 @@
     "test:all": "npm run test:backend && npm run test:frontend",
     "typecheck": "npm run typecheck:backend && npm run typecheck:frontend",
     "typecheck:backend": "backend/node_modules/.bin/tsc -p backend/tsconfig.json --noEmit",
-    "typecheck:frontend": "frontend/node_modules/.bin/tsc -p frontend/tsconfig.app.json --noEmit"
+    "typecheck:frontend": "frontend/node_modules/.bin/tsc -p frontend/tsconfig.app.json --noEmit",
+    "bench:pool": "node backend/node_modules/tsx/dist/cli.mjs benchmarks/scripts/bench-container-pool.ts",
+    "bench:terminal": "node backend/node_modules/tsx/dist/cli.mjs benchmarks/scripts/bench-terminal-buffer.ts",
+    "bench:redis": "node backend/node_modules/tsx/dist/cli.mjs benchmarks/scripts/bench-redis-writebehind.ts",
+    "bench:postgres": "node backend/node_modules/tsx/dist/cli.mjs benchmarks/scripts/bench-postgres-persistence.ts",
+    "bench:crdt": "node backend/node_modules/tsx/dist/cli.mjs benchmarks/scripts/bench-yjs-crdt.ts",
+    "bench:cas": "node backend/node_modules/tsx/dist/cli.mjs benchmarks/scripts/bench-merkle-dag.ts",
+    "bench:cursor": "node backend/node_modules/tsx/dist/cli.mjs benchmarks/scripts/bench-cursor-codec.ts"
   }
 }
