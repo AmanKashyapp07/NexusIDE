@@ -1,14 +1,17 @@
-import Redis from 'ioredis';
 import Docker from 'dockerode';
 import pg from 'pg';
+import { createRedisClient, getDatabaseUrl } from './environment.mjs';
+
+const SAFE_PG_IDENT = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
 
 export class CleanupManager {
   /**
    * Remove any Redis keys matching a prefix pattern
    */
   static async cleanupRedis(pattern = 'bench:*') {
+    let redis = null;
     try {
-      const redis = new Redis({ host: '127.0.0.1', port: 6379, maxRetriesPerRequest: 1 });
+      redis = createRedisClient();
       const stream = redis.scanStream({ match: pattern, count: 100 });
       let deletedCount = 0;
       for await (const keys of stream) {
@@ -17,10 +20,13 @@ export class CleanupManager {
           deletedCount += keys.length;
         }
       }
-      await redis.quit();
       return deletedCount;
     } catch {
       return 0;
+    } finally {
+      if (redis) {
+        await redis.quit().catch(() => {});
+      }
     }
   }
 
@@ -72,13 +78,22 @@ export class CleanupManager {
   }
 
   /**
-   * Cleanup Postgres benchmark rows
+   * Cleanup Postgres benchmark table (identifier-validated to prevent SQL injection)
    */
   static async cleanupPostgres(tableName = 'bench_file_updates') {
+    if (!SAFE_PG_IDENT.test(tableName)) {
+      throw new Error(`Invalid PostgreSQL table identifier: ${tableName}`);
+    }
+    let pool = null;
     try {
-      const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL || 'postgresql://postgres@localhost:5432/sandbox' });
-      await pool.query(`DROP TABLE IF EXISTS ${tableName}`);
-      await pool.end();
-    } catch {}
+      pool = new pg.Pool({ connectionString: getDatabaseUrl() });
+      await pool.query(`DROP TABLE IF EXISTS "${tableName}"`);
+    } catch {
+      // Best-effort cleanup
+    } finally {
+      if (pool) {
+        await pool.end().catch(() => {});
+      }
+    }
   }
 }

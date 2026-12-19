@@ -16,16 +16,18 @@ benchmarks/
 ├── README.md                        # Documentation & reproduction guide
 │
 ├── config/
-│   └── benchmark.config.mjs         # Centralized configuration parameters
+│   └── benchmark.config.mjs         # Centralized config, --quick/--full modes & result paths
 │
 ├── common/                          # Reusable statistical & harness utilities
-│   ├── statistics.mjs               # Monotonic timing, percentiles (p50/p95/p99), mean, stddev, sample warnings
-│   ├── environment.mjs              # Dynamic detection of OS, Node, Docker, Redis, Postgres
-│   ├── cleanup.mjs                  # Run-scoped cleanup for Docker containers & Redis keys
+│   ├── statistics.mjs               # Monotonic timing, p50/p95/p99, IQR, mean, stddev, sample warnings
+│   ├── environment.mjs              # Env loader (backend/.env) + OS/Node/Docker/Redis/Postgres detection
+│   ├── envelope.mjs                 # Standardized raw JSON result envelope writer
+│   ├── cleanup.mjs                  # Run-scoped cleanup for Docker, Redis keys & validated PG tables
 │   ├── assertions.mjs               # Correctness invariants and fuzzing assertions
 │   └── logger.mjs                   # Structured benchmark console output
 │
-├── scripts/                         # Production TypeScript benchmark suites
+├── scripts/                         # Production TypeScript benchmark suites + runner
+│   ├── run-all.mjs                  # Sequential full-suite runner (npm run bench:all)
 │   ├── bench-container-pool.ts      # Real Docker Engine warm container pool allocation (Tier A / B)
 │   ├── bench-terminal-buffer.ts     # Terminal PTY stream buffer over real WebSockets (Tier A / C)
 │   ├── bench-redis-writebehind.ts   # Redis write-behind buffer and write coalescing (Tier A)
@@ -35,7 +37,8 @@ benchmarks/
 │   └── bench-cursor-codec.ts        # Binary cursor codec vs JSON serialization (Tier D Experimental)
 │
 ├── results/
-│   └── raw/                         # Raw machine-readable JSON results
+│   └── raw/                         # Raw machine-readable JSON results (uniform envelope)
+│       ├── summary.json
 │       ├── container-pool-production.json
 │       ├── terminal-buffer-production.json
 │       ├── redis-writebehind-production.json
@@ -45,6 +48,7 @@ benchmarks/
 │       └── cursor-codec-production.json
 │
 └── archive/
+    ├── README.md                    # Notice marking v1 data superseded
     └── historical-v1/               # Preserved legacy v1 scripts and historical results
 ```
 
@@ -52,17 +56,27 @@ benchmarks/
 
 ## Prerequisites
 
-1. **Node.js**: v20+ (tested on v26.5.0 on macOS ARM64).
-2. **Redis**: Running on `127.0.0.1:6379` (Redis v8.8.0).
-3. **PostgreSQL**: Running on `localhost:5432/sandbox` (PostgreSQL 14+).
-4. **Docker Engine**: Docker daemon active (Docker Desktop v29.5.2 or Linux dockerd socket).
+1. **Node.js**: v20+ (verified on `v20.20.0`, macOS ARM64).
+2. **Redis**: Running on `127.0.0.1:6379` (verified on Redis `8.8.0`).
+3. **PostgreSQL**: Running on `localhost:5432/sandbox` (verified on PostgreSQL `14.20`).
+4. **Docker Engine**: Docker daemon active (verified on Docker `29.9.3`).
 5. **Node Modules**: Installed in `backend/` (`npm install`).
 
 ---
 
 ## How to Execute the Benchmarks
 
-All benchmark scripts are executed using `tsx` (bundled in `backend/node_modules/tsx`):
+Recommended single command (forces `DEMO_LIGHT=false`, `ENABLE_WARM_POOL=true`, `ENABLE_DOCKER_CGROUPS=true`, `ENABLE_WORKER_POOL=true`):
+
+```bash
+# Full suite (writes summary.json + all 7 raw JSON envelopes)
+npm run bench:all
+
+# Fast smoke run
+npm run bench:all -- --quick
+```
+
+Individual suites (e.g., `npm run bench:pool`, `npm run bench:redis`, etc.):
 
 ```bash
 export PATH="/opt/homebrew/bin:$PATH"

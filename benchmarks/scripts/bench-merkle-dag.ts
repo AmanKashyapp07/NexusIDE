@@ -10,6 +10,8 @@ import { Statistics } from '../common/statistics.mjs';
 import { Assertions } from '../common/assertions.mjs';
 import { BenchmarkLogger } from '../common/logger.mjs';
 import { detectEnvironment } from '../common/environment.mjs';
+import { writeResultEnvelope } from '../common/envelope.mjs';
+import { benchmarkConfig, getIterations } from '../config/benchmark.config.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -103,10 +105,11 @@ async function run() {
       content: `// Component ${i}\nexport function Component${i}() { return <div>Node ${i}</div>; }`
     }));
 
-    const iters = fileCount <= 100 ? 1000 : 200;
+    const merkleIters = getIterations('merkle');
+    const iters = fileCount <= 100 ? merkleIters : Math.max(20, Math.floor(merkleIters / 5));
     const stats = Statistics.measureSync(() => {
       CASService.buildMerkleTreeInline(files);
-    }, iters, 50);
+    }, iters, Math.min(benchmarkConfig.warmupIterations.merkle, iters));
 
     results['dagGeneration'][fileCount] = stats;
     console.log(`  ${fileCount} files: Median ${stats.median} ms | p95 ${stats.p95} ms | ${stats.opsPerSec.toLocaleString()} dags/s`);
@@ -192,24 +195,49 @@ async function run() {
     console.log(`  ${scen.label}: ${dag.blobsToInsert.length} unique blobs vs ${scen.totalFiles} files (${storageSavedPct}% bytes saved)`);
   }
 
-  // Save results
-  const outputData = {
-    benchmark: 'Merkle DAG & Content-Addressable Storage',
-    timestamp: new Date().toISOString(),
-    environment: env,
-    evidenceTier: 'Tier B (Production Implementation Algorithm Benchmark)',
-    productionSource: 'backend/src/services/cas.service.ts',
-    results
+  // 7. Inline vs Worker-Thread Offload Comparison (500 files)
+  BenchmarkLogger.section('7. Inline vs Worker-Thread Merkle Build (500 files)');
+  process.env.DEMO_LIGHT = 'false';
+  process.env.ENABLE_WORKER_POOL = 'true';
+  const files500 = Array.from({ length: 500 }, (_, i) => ({
+    path: `src/modules/mod_${i}.ts`,
+    content: `export const mod_${i} = ${JSON.stringify('x'.repeat(2048))};`
+  }));
+  const workerIters = Math.max(10, Math.min(50, getIterations('merkle')));
+  const inline500Stats = Statistics.measureSync(() => {
+    CASService.buildMerkleTreeInline(files500);
+  }, workerIters, 5);
+
+  const workerPoolMod = await import('../../backend/src/services/workerPool.service.js');
+  const worker500Stats = await Statistics.measureAsync(async () => {
+    await CASService.buildMerkleTree(files500);
+  }, workerIters, 3);
+  workerPoolMod.workerPoolService.terminate();
+
+  results['inlineVsWorker500'] = {
+    fileCount: 500,
+    bytesPerFile: 2048,
+    iterations: workerIters,
+    inline: inline500Stats,
+    workerOffload: worker500Stats,
+    workerOverheadMs: Number((worker500Stats.median - inline500Stats.median).toFixed(4))
   };
+  console.log(`  Inline (500 files): Median ${inline500Stats.median} ms | IQR ${inline500Stats.iqr} ms`);
+  console.log(`  Worker (500 files): Median ${worker500Stats.median} ms | IQR ${worker500Stats.iqr} ms`);
 
-  const resultsDir = path.resolve(__dirname, '..', 'results', 'raw');
-  fs.mkdirSync(resultsDir, { recursive: true });
-  fs.writeFileSync(
-    path.join(resultsDir, 'merkle-dag-production.json'),
-    JSON.stringify(outputData, null, 2)
-  );
+  const resultsPath = writeResultEnvelope('merkle-dag-production.json', {
+    benchmark: 'Merkle DAG & Content-Addressable Storage',
+    tier: 'Tier B (Production Implementation Algorithm Benchmark)',
+    environment: env,
+    config: {
+      iterations: getIterations('merkle'),
+      warmup: benchmarkConfig.warmupIterations.merkle,
+      productionSource: 'backend/src/services/cas.service.ts'
+    },
+    results
+  });
 
-  BenchmarkLogger.success(`Results written to ${path.join(resultsDir, 'merkle-dag-production.json')}`);
+  BenchmarkLogger.success(`Results written to ${resultsPath}`);
 }
 
 run().catch(err => {

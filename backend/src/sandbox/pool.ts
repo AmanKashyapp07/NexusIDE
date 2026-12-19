@@ -11,6 +11,7 @@ import * as path from 'path';
 import { execSync } from 'child_process';
 import * as net from 'net';
 import type { WarmContainer } from '../types/sandbox.types.js';
+import { featureFlags } from '../config/featureFlags.js';
 
 export type { WarmContainer } from '../types/sandbox.types.js';
 
@@ -110,24 +111,34 @@ WORKDIR /app
    // INTERVIEW NOTES: Single-flight replenishment ensures background filling doesn't block the caller thread.
    public async popTerminalContainer(): Promise<WarmContainer> {
       this.activeTerminalSessions++;
-      this.adjustTerminalPoolSize();
+      if (featureFlags.enableWarmPool) {
+         this.adjustTerminalPoolSize();
+      }
 
       if (this.terminalPool.length === 0) {
-         console.warn('[WarmPool] Terminal pool empty. Creating on-demand.');
+         if (featureFlags.enableWarmPool) {
+            console.warn('[WarmPool] Terminal pool empty. Creating on-demand.');
+         }
          const container = await this.createTerminalContainer();
-         this.fillTerminalPool().catch((err: Error) => console.error('[WarmPool] Refill failed:', err.message));
+         if (featureFlags.enableWarmPool) {
+            this.fillTerminalPool().catch((err: Error) => console.error('[WarmPool] Refill failed:', err.message));
+         }
          return container;
       }
 
       const warmContainer = this.terminalPool.shift()!;
-      this.fillTerminalPool().catch((err: Error) => console.error('[WarmPool] Refill failed:', err.message));
+      if (featureFlags.enableWarmPool) {
+         this.fillTerminalPool().catch((err: Error) => console.error('[WarmPool] Refill failed:', err.message));
+      }
       return warmContainer;
    }
 
    public releaseTerminalContainer(): void {
       if (this.activeTerminalSessions > 0) {
          this.activeTerminalSessions--;
-         this.adjustTerminalPoolSize();
+         if (featureFlags.enableWarmPool) {
+            this.adjustTerminalPoolSize();
+         }
       }
    }
 
@@ -175,25 +186,28 @@ WORKDIR /app
 
       const hostPort = await getFreePort();
 
+      const hostConfig: Docker.HostConfig = {
+         PortBindings: { '3000/tcp': [{ HostPort: String(hostPort) }] },
+         ReadonlyRootfs: false,
+         Binds: [
+            `${HISTORY_DIR}:/history`,
+            `${WORKSPACE_DATA_DIR}:/workspaces`
+         ]
+      };
+
+      if (featureFlags.enableDockerCgroups) {
+         hostConfig.Memory = 1024 * 1024 * 1024;
+         hostConfig.MemorySwap = 1024 * 1024 * 1024;
+         hostConfig.NanoCpus = 1_500_000_000;
+         hostConfig.PidsLimit = 500;
+         hostConfig.Tmpfs = { '/tmp': 'rw,exec,size=256m' };
+      }
+
       const container = await docker.createContainer({
          Image: TERMINAL_IMAGE,
          Cmd: ['sh', '-c', 'sleep infinity'],
          ExposedPorts: { '3000/tcp': {} },
-         HostConfig: {
-            PortBindings: { '3000/tcp': [{ HostPort: String(hostPort) }] },
-            Memory: 1024 * 1024 * 1024,
-            MemorySwap: 1024 * 1024 * 1024,
-            NanoCpus: 1_500_000_000,
-            PidsLimit: 500,
-            ReadonlyRootfs: false,
-            Tmpfs: {
-               '/tmp': 'rw,exec,size=256m'
-            },
-            Binds: [
-               `${HISTORY_DIR}:/history`,
-               `${WORKSPACE_DATA_DIR}:/workspaces`
-            ]
-         },
+         HostConfig: hostConfig,
          AttachStdin: true,
          AttachStdout: true,
          AttachStderr: true,

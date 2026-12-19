@@ -21,8 +21,8 @@ export default defineConfig({
     maxWorkers: 1,
 
     // Pick up backend unit tests, services, integration, and DB performance suites; E2E .spec.ts belong to Playwright
-    include: ['../testing/**/*.test.ts', '../testing/db/*.test.ts', '../testing/services/*.test.ts', '../testing/integration/*.test.ts'],
-    exclude: ['**/node_modules/**', '../testing/node_modules/**', '../testing/frontend/**'],
+    include: ['../testing/**/*.test.ts'],
+    exclude: ['**/node_modules/**', '../testing/node_modules/**', '../testing/frontend/**', '../testing/_quarantine/**'],
 
     reporters: ['default'],
 
@@ -34,6 +34,19 @@ export default defineConfig({
     // Setup files: runs in each worker process — this is where process.setMaxListeners()
     // must be called to suppress MaxListenersExceededWarning in the test worker.
     setupFiles: ['../testing/vitest-worker-setup.ts'],
+
+    coverage: {
+      provider: 'v8',
+      reportsDirectory: '../coverage/backend',
+      include: ['src/**/*.ts'],
+      exclude: ['src/**/*.d.ts', 'src/disable-logs.ts'],
+      thresholds: {
+        lines: 60,
+        functions: 60,
+        branches: 50,
+        statements: 60,
+      },
+    },
   },
   resolve: {
     alias: {

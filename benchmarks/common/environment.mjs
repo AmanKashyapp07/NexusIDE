@@ -1,10 +1,41 @@
+import path from 'path';
+import { fileURLToPath } from 'url';
+import dotenv from 'dotenv';
 import os from 'os';
-import { execSync } from 'child_process';
 import Docker from 'dockerode';
 import Redis from 'ioredis';
 import pg from 'pg';
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+dotenv.config({ path: path.resolve(__dirname, '../../backend/.env'), quiet: true });
+
+export function getRedisOptions(overrides = {}) {
+  const host = process.env.REDIS_HOST || '127.0.0.1';
+  const port = parseInt(process.env.REDIS_PORT || '6379', 10);
+  const password = process.env.REDIS_PASSWORD || undefined;
+  return {
+    ...(process.env.REDIS_URL ? {} : { host, port, password }),
+    connectTimeout: 1500,
+    maxRetriesPerRequest: 1,
+    ...overrides
+  };
+}
+
+export function createRedisClient(overrides = {}) {
+  const opts = getRedisOptions(overrides);
+  return process.env.REDIS_URL ? new Redis(process.env.REDIS_URL, opts) : new Redis(opts);
+}
+
+export function getDatabaseUrl() {
+  return process.env.DATABASE_URL || 'postgresql://postgres@localhost:5432/sandbox';
+}
+
 export async function detectEnvironment() {
+  const redisHost = process.env.REDIS_HOST || '127.0.0.1';
+  const redisPort = parseInt(process.env.REDIS_PORT || '6379', 10);
+  const dbUrl = getDatabaseUrl();
+  const dbName = dbUrl.split('/').pop()?.split('?')[0] || 'sandbox';
+
   const env = {
     timestamp: new Date().toISOString(),
     os: {
@@ -23,8 +54,8 @@ export async function detectEnvironment() {
     },
     services: {
       docker: { available: false, version: null, socket: null },
-      redis: { available: false, version: null, host: '127.0.0.1', port: 6379 },
-      postgres: { available: false, version: null, database: 'sandbox' }
+      redis: { available: false, version: null, host: redisHost, port: redisPort },
+      postgres: { available: false, version: null, database: dbName }
     }
   };
 
@@ -52,38 +83,46 @@ export async function detectEnvironment() {
   }
 
   // Test Redis
+  let redis = null;
   try {
-    const redis = new Redis({ host: '127.0.0.1', port: 6379, connectTimeout: 1500, maxRetriesPerRequest: 1 });
+    redis = createRedisClient();
     const pong = await redis.ping();
     if (pong === 'PONG') {
       const serverInfo = await redis.info('server');
       const versionMatch = serverInfo.match(/redis_version:([^\r\n]+)/);
       env.services.redis = {
         available: true,
-        version: versionMatch ? versionMatch[1] : '8.x',
-        host: '127.0.0.1',
-        port: 6379
+        version: versionMatch ? versionMatch[1] : 'unknown',
+        host: redisHost,
+        port: redisPort
       };
     }
-    await redis.quit();
   } catch (err) {
     env.services.redis.error = err.message;
+  } finally {
+    if (redis) {
+      await redis.quit().catch(() => {});
+    }
   }
 
   // Test PostgreSQL
+  let pool = null;
   try {
-    const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL || 'postgresql://postgres@localhost:5432/sandbox', connectionTimeoutMillis: 2000 });
+    pool = new pg.Pool({ connectionString: dbUrl, connectionTimeoutMillis: 2000 });
     const res = await pool.query('SELECT version()');
     if (res.rows && res.rows[0]) {
       env.services.postgres = {
         available: true,
         version: res.rows[0].version,
-        database: 'sandbox'
+        database: dbName
       };
     }
-    await pool.end();
   } catch (err) {
     env.services.postgres.error = err.message;
+  } finally {
+    if (pool) {
+      await pool.end().catch(() => {});
+    }
   }
 
   return env;

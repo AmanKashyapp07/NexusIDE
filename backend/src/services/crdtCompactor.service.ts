@@ -72,8 +72,9 @@ export async function compactFileCrdtDeltas(fileId: string): Promise<CompactionR
    let compactedBuffer: Buffer;
    let textContent: string;
 
-   // Offload heavy CRDT merging to WorkerPool when updating > 5 deltas
-   if (updatesList.length > 5) {
+   // Offload heavy CRDT merging to WorkerPool when enabled and updating > 5 deltas
+   const { featureFlags } = await import('../config/featureFlags.js');
+   if (featureFlags.enableWorkerPool && updatesList.length > 5) {
       try {
          const { workerPoolService } = await import('./workerPool.service.js');
          const baseStateArr = fileRes.rows[0]?.yjs_state

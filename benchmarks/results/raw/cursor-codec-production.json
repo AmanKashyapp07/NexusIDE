@@ -1,8 +1,11 @@
 {
-  "benchmark": "Binary Cursor Codec (Experimental 8-Byte vs Prospective 12-Byte vs JSON)",
-  "timestamp": "2026-11-14T08:04:12.326Z",
+  "benchmark": "Binary Cursor Codec (Experimental)",
+  "tier": "Tier D (Experimental Prototype Microbenchmark - Non-Production)",
+  "timestamp": "2026-12-19T13:00:57.658Z",
+  "gitSha": "86ba720",
+  "mode": "full",
   "environment": {
-    "timestamp": "2026-11-14T08:04:10.794Z",
+    "timestamp": "2026-12-19T13:00:55.037Z",
     "os": {
       "platform": "darwin",
       "release": "27.2.0",
@@ -10,20 +13,20 @@
       "cpus": 10,
       "cpuModel": "Apple M4",
       "totalMemoryGb": 16,
-      "freeMemoryGb": 0.24
+      "freeMemoryGb": 0.1
     },
     "runtime": {
-      "node": "v26.5.0",
-      "v8": "14.6.202.34-node.24",
-      "uv": "1.52.1"
+      "node": "v20.20.0",
+      "v8": "11.3.244.8-node.33",
+      "uv": "1.46.0"
     },
     "services": {
       "docker": {
         "available": true,
-        "version": "29.5.2",
+        "version": "29.9.3",
         "socket": "/Users/amankashyap/.docker/run/docker.sock",
-        "containers": 50,
-        "images": 5
+        "containers": 1,
+        "images": 1
       },
       "redis": {
         "available": true,
@@ -38,528 +41,643 @@
       }
     }
   },
-  "evidenceTier": "Tier D (Experimental Prototype Microbenchmark - Non-Production)",
-  "productionSource": "backend/src/services/cursorCodec.service.ts",
-  "statusNote": "EXPERIMENTAL PROTOTYPE: The 8-byte bit-packed codec in backend/src/services/cursorCodec.service.ts uses a 16-bit user hash subject to birthday-paradox collisions at scale (>100 users = 7.28%). It is retained strictly as an algorithmic prototype microbenchmark and is NOT integrated into the live WebSocket collaboration channel. Two prospective migration designs are evaluated: 1) RoomIdentityTable (room-scoped uint16 slot table with 0.00% collisions by construction), and 2) a 12-byte binary format accepting uint32 user identifiers (which expands capacity to 4.29B users but requires an external numeric ID allocator to assign unique 32-bit integers to string UUIDs).",
-  "correctness": {
-    "roundTrip8BytePassed": true,
-    "boundaryClamping8BytePassed": true,
-    "corruptedBufferSafety8BytePassed": true,
-    "roomIdentityTablePassed": true,
-    "roundTrip12BytePassed": true,
-    "boundaryClamping12BytePassed": true,
-    "corruptedBufferSafety12BytePassed": true,
-    "hashSpaceCollisionAnalysis": {
-      "room10CollabsPct": 0.069,
-      "room50CollabsPct": 1.852,
-      "room100CollabsPct": 7.278,
-      "global10kUsersPct": 17.14
-    }
+  "config": {
+    "iterations": 10000,
+    "warmup": 1000,
+    "productionSource": "backend/src/services/cursorCodec.service.ts"
   },
   "results": {
-    "1": {
-      "collaboratorCount": 1,
-      "payload": {
-        "binary8Bytes": 8,
-        "binary12Bytes": 12,
-        "jsonBytes": 64,
-        "reduction8Pct": 87.5,
-        "reduction12Pct": 81.25
-      },
-      "encoding": {
-        "binary8": {
-          "n": 10000,
-          "min": 0.000125,
-          "max": 0.343791,
-          "mean": 0.000224,
-          "median": 0.000167,
-          "p95": 0.00025,
-          "p99": 0.000916,
-          "stddev": 0.00344,
-          "opsPerSec": 5988024
-        },
-        "binary12": {
-          "n": 10000,
-          "min": 0.000083,
-          "max": 0.036375,
-          "mean": 0.000174,
-          "median": 0.000125,
-          "p95": 0.000167,
-          "p99": 0.000958,
-          "stddev": 0.000484,
-          "opsPerSec": 8000000
-        },
-        "json": {
-          "n": 10000,
-          "min": 0.000041,
-          "max": 0.004084,
-          "mean": 0.000085,
-          "median": 0.000083,
-          "p95": 0.000125,
-          "p99": 0.000125,
-          "stddev": 0.000042,
-          "opsPerSec": 12048193
-        },
-        "speedup8Factor": 0.5,
-        "speedup12Factor": 0.66
-      },
-      "decoding": {
-        "binary8": {
-          "n": 10000,
-          "min": 0.000041,
-          "max": 0.007333,
-          "mean": 0.000092,
-          "median": 0.000083,
-          "p95": 0.000125,
-          "p99": 0.00025,
-          "stddev": 0.000106,
-          "opsPerSec": 12048193
-        },
-        "binary12": {
-          "n": 10000,
-          "min": 0.000041,
-          "max": 0.033792,
-          "mean": 0.000135,
-          "median": 0.000083,
-          "p95": 0.000167,
-          "p99": 0.000834,
-          "stddev": 0.00065,
-          "opsPerSec": 12048193
-        },
-        "json": {
-          "n": 10000,
-          "min": 0.000166,
-          "max": 0.088625,
-          "mean": 0.000275,
-          "median": 0.00025,
-          "p95": 0.000292,
-          "p99": 0.000334,
-          "stddev": 0.000944,
-          "opsPerSec": 4000000
-        },
-        "speedup8Factor": 3.01,
-        "speedup12Factor": 3.01
+    "correctness": {
+      "roundTrip8BytePassed": true,
+      "boundaryClamping8BytePassed": true,
+      "corruptedBufferSafety8BytePassed": true,
+      "roomIdentityTablePassed": true,
+      "roundTrip12BytePassed": true,
+      "boundaryClamping12BytePassed": true,
+      "corruptedBufferSafety12BytePassed": true,
+      "hashSpaceCollisionAnalysis": {
+        "room10CollabsPct": 0.069,
+        "room50CollabsPct": 1.852,
+        "room100CollabsPct": 7.278,
+        "global10kUsersPct": 17.14
       }
     },
-    "10": {
-      "collaboratorCount": 10,
-      "payload": {
-        "binary8Bytes": 80,
-        "binary12Bytes": 120,
-        "jsonBytes": 655,
-        "reduction8Pct": 87.79,
-        "reduction12Pct": 81.68
+    "tiers": {
+      "1": {
+        "collaboratorCount": 1,
+        "payload": {
+          "binary8Bytes": 8,
+          "binary12Bytes": 12,
+          "jsonBytes": 64,
+          "reduction8Pct": 87.5,
+          "reduction12Pct": 81.25
+        },
+        "encoding": {
+          "binary8": {
+            "n": 10000,
+            "min": 0.000083,
+            "max": 0.040833,
+            "mean": 0.000207,
+            "median": 0.000166,
+            "q25": 0.000125,
+            "q75": 0.000167,
+            "iqr": 0.000042,
+            "p95": 0.000375,
+            "p99": 0.000917,
+            "stddev": 0.000449,
+            "opsPerSec": 6024096
+          },
+          "binary12": {
+            "n": 10000,
+            "min": 0.000041,
+            "max": 0.010166,
+            "mean": 0.000189,
+            "median": 0.000125,
+            "q25": 0.000125,
+            "q75": 0.000167,
+            "iqr": 0.000042,
+            "p95": 0.000334,
+            "p99": 0.001042,
+            "stddev": 0.000227,
+            "opsPerSec": 8000000
+          },
+          "json": {
+            "n": 10000,
+            "min": 0.000166,
+            "max": 0.43375,
+            "mean": 0.000304,
+            "median": 0.00025,
+            "q25": 0.00025,
+            "q75": 0.00025,
+            "iqr": 0,
+            "p95": 0.000292,
+            "p99": 0.000667,
+            "stddev": 0.004338,
+            "opsPerSec": 4000000
+          },
+          "speedup8Factor": 1.51,
+          "speedup12Factor": 2
+        },
+        "decoding": {
+          "binary8": {
+            "n": 10000,
+            "min": 0.000041,
+            "max": 0.008458,
+            "mean": 0.000152,
+            "median": 0.000166,
+            "q25": 0.000083,
+            "q75": 0.000167,
+            "iqr": 0.000084,
+            "p95": 0.000208,
+            "p99": 0.000792,
+            "stddev": 0.000169,
+            "opsPerSec": 6024096
+          },
+          "binary12": {
+            "n": 10000,
+            "min": 0.000041,
+            "max": 0.0265,
+            "mean": 0.000164,
+            "median": 0.000125,
+            "q25": 0.000083,
+            "q75": 0.000167,
+            "iqr": 0.000084,
+            "p95": 0.000208,
+            "p99": 0.001125,
+            "stddev": 0.000522,
+            "opsPerSec": 8000000
+          },
+          "json": {
+            "n": 10000,
+            "min": 0.000166,
+            "max": 0.560625,
+            "mean": 0.000307,
+            "median": 0.00025,
+            "q25": 0.00025,
+            "q75": 0.00025,
+            "iqr": 0,
+            "p95": 0.000292,
+            "p99": 0.000334,
+            "stddev": 0.005604,
+            "opsPerSec": 4000000
+          },
+          "speedup8Factor": 1.51,
+          "speedup12Factor": 2
+        }
       },
-      "encoding": {
-        "binary8": {
-          "n": 10000,
-          "min": 0.000125,
-          "max": 0.077583,
-          "mean": 0.000239,
-          "median": 0.000167,
-          "p95": 0.000375,
-          "p99": 0.001083,
-          "stddev": 0.00129,
-          "opsPerSec": 5988024
+      "10": {
+        "collaboratorCount": 10,
+        "payload": {
+          "binary8Bytes": 80,
+          "binary12Bytes": 120,
+          "jsonBytes": 655,
+          "reduction8Pct": 87.79,
+          "reduction12Pct": 81.68
         },
-        "binary12": {
-          "n": 10000,
-          "min": 0.000084,
-          "max": 0.172875,
-          "mean": 0.000222,
-          "median": 0.000167,
-          "p95": 0.000209,
-          "p99": 0.001041,
-          "stddev": 0.001773,
-          "opsPerSec": 5988024
+        "encoding": {
+          "binary8": {
+            "n": 10000,
+            "min": 0.000083,
+            "max": 0.025583,
+            "mean": 0.000199,
+            "median": 0.000167,
+            "q25": 0.000167,
+            "q75": 0.000208,
+            "iqr": 0.000041,
+            "p95": 0.000209,
+            "p99": 0.000917,
+            "stddev": 0.000291,
+            "opsPerSec": 5988024
+          },
+          "binary12": {
+            "n": 10000,
+            "min": 0.000125,
+            "max": 0.008334,
+            "mean": 0.000222,
+            "median": 0.000208,
+            "q25": 0.000167,
+            "q75": 0.000209,
+            "iqr": 0.000042,
+            "p95": 0.00025,
+            "p99": 0.001,
+            "stddev": 0.000169,
+            "opsPerSec": 4807692
+          },
+          "json": {
+            "n": 10000,
+            "min": 0.00125,
+            "max": 0.140375,
+            "mean": 0.001443,
+            "median": 0.001375,
+            "q25": 0.001334,
+            "q75": 0.001459,
+            "iqr": 0.000125,
+            "p95": 0.001542,
+            "p99": 0.002208,
+            "stddev": 0.001398,
+            "opsPerSec": 727273
+          },
+          "speedup8Factor": 8.23,
+          "speedup12Factor": 6.61
         },
-        "json": {
-          "n": 10000,
-          "min": 0.000291,
-          "max": 0.114625,
-          "mean": 0.000432,
-          "median": 0.000375,
-          "p95": 0.0005,
-          "p99": 0.001125,
-          "stddev": 0.001206,
-          "opsPerSec": 2666667
-        },
-        "speedup8Factor": 2.25,
-        "speedup12Factor": 2.25
+        "decoding": {
+          "binary8": {
+            "n": 10000,
+            "min": 0.000041,
+            "max": 0.112875,
+            "mean": 0.00012,
+            "median": 0.000084,
+            "q25": 0.000083,
+            "q75": 0.000125,
+            "iqr": 0.000042,
+            "p95": 0.000125,
+            "p99": 0.000209,
+            "stddev": 0.001132,
+            "opsPerSec": 11904762
+          },
+          "binary12": {
+            "n": 10000,
+            "min": 0.000042,
+            "max": 0.084792,
+            "mean": 0.000116,
+            "median": 0.000125,
+            "q25": 0.000083,
+            "q75": 0.000125,
+            "iqr": 0.000042,
+            "p95": 0.000125,
+            "p99": 0.000166,
+            "stddev": 0.000852,
+            "opsPerSec": 8000000
+          },
+          "json": {
+            "n": 10000,
+            "min": 0.001166,
+            "max": 0.0075,
+            "mean": 0.001343,
+            "median": 0.001333,
+            "q25": 0.00125,
+            "q75": 0.001416,
+            "iqr": 0.000166,
+            "p95": 0.001458,
+            "p99": 0.001792,
+            "stddev": 0.000136,
+            "opsPerSec": 750188
+          },
+          "speedup8Factor": 15.87,
+          "speedup12Factor": 10.66
+        }
       },
-      "decoding": {
-        "binary8": {
-          "n": 10000,
-          "min": 0.000041,
-          "max": 0.0105,
-          "mean": 0.000151,
-          "median": 0.000084,
-          "p95": 0.00025,
-          "p99": 0.000709,
-          "stddev": 0.000176,
-          "opsPerSec": 11904762
+      "50": {
+        "collaboratorCount": 50,
+        "payload": {
+          "binary8Bytes": 400,
+          "binary12Bytes": 600,
+          "jsonBytes": 3365,
+          "reduction8Pct": 88.11,
+          "reduction12Pct": 82.17
         },
-        "binary12": {
-          "n": 10000,
-          "min": 0.000041,
-          "max": 0.008083,
-          "mean": 0.000147,
-          "median": 0.000084,
-          "p95": 0.000292,
-          "p99": 0.000333,
-          "stddev": 0.000125,
-          "opsPerSec": 11904762
+        "encoding": {
+          "binary8": {
+            "n": 10000,
+            "min": 0.00025,
+            "max": 0.034333,
+            "mean": 0.000375,
+            "median": 0.000333,
+            "q25": 0.000333,
+            "q75": 0.000334,
+            "iqr": 0.000001,
+            "p95": 0.000458,
+            "p99": 0.001458,
+            "stddev": 0.000415,
+            "opsPerSec": 3003003
+          },
+          "binary12": {
+            "n": 10000,
+            "min": 0.000292,
+            "max": 0.010084,
+            "mean": 0.000424,
+            "median": 0.000375,
+            "q25": 0.000375,
+            "q75": 0.000417,
+            "iqr": 0.000042,
+            "p95": 0.000459,
+            "p99": 0.001209,
+            "stddev": 0.000198,
+            "opsPerSec": 2666667
+          },
+          "json": {
+            "n": 10000,
+            "min": 0.005,
+            "max": 0.141583,
+            "mean": 0.005739,
+            "median": 0.005708,
+            "q25": 0.005625,
+            "q75": 0.005792,
+            "iqr": 0.000167,
+            "p95": 0.006333,
+            "p99": 0.00725,
+            "stddev": 0.002208,
+            "opsPerSec": 175193
+          },
+          "speedup8Factor": 17.14,
+          "speedup12Factor": 15.22
         },
-        "json": {
-          "n": 10000,
-          "min": 0.000875,
-          "max": 0.06525,
-          "mean": 0.000978,
-          "median": 0.000958,
-          "p95": 0.001042,
-          "p99": 0.001209,
-          "stddev": 0.000678,
-          "opsPerSec": 1043841
-        },
-        "speedup8Factor": 11.4,
-        "speedup12Factor": 11.4
-      }
-    },
-    "50": {
-      "collaboratorCount": 50,
-      "payload": {
-        "binary8Bytes": 400,
-        "binary12Bytes": 600,
-        "jsonBytes": 3365,
-        "reduction8Pct": 88.11,
-        "reduction12Pct": 82.17
+        "decoding": {
+          "binary8": {
+            "n": 10000,
+            "min": 0.000166,
+            "max": 0.137333,
+            "mean": 0.00028,
+            "median": 0.00025,
+            "q25": 0.000208,
+            "q75": 0.00025,
+            "iqr": 0.000042,
+            "p95": 0.000333,
+            "p99": 0.000667,
+            "stddev": 0.001751,
+            "opsPerSec": 4000000
+          },
+          "binary12": {
+            "n": 10000,
+            "min": 0.000208,
+            "max": 0.066125,
+            "mean": 0.0003,
+            "median": 0.000291,
+            "q25": 0.00025,
+            "q75": 0.000292,
+            "iqr": 0.000042,
+            "p95": 0.000375,
+            "p99": 0.000541,
+            "stddev": 0.001056,
+            "opsPerSec": 3436426
+          },
+          "json": {
+            "n": 10000,
+            "min": 0.005791,
+            "max": 0.116667,
+            "mean": 0.006374,
+            "median": 0.0065,
+            "q25": 0.005959,
+            "q75": 0.006542,
+            "iqr": 0.000583,
+            "p95": 0.006667,
+            "p99": 0.007208,
+            "stddev": 0.001414,
+            "opsPerSec": 153846
+          },
+          "speedup8Factor": 26,
+          "speedup12Factor": 22.34
+        }
       },
-      "encoding": {
-        "binary8": {
-          "n": 10000,
-          "min": 0.000125,
-          "max": 0.030083,
-          "mean": 0.000258,
-          "median": 0.000209,
-          "p95": 0.000292,
-          "p99": 0.001,
-          "stddev": 0.000407,
-          "opsPerSec": 4784689
+      "100": {
+        "collaboratorCount": 100,
+        "payload": {
+          "binary8Bytes": 800,
+          "binary12Bytes": 1200,
+          "jsonBytes": 6798,
+          "reduction8Pct": 88.23,
+          "reduction12Pct": 82.35
         },
-        "binary12": {
-          "n": 10000,
-          "min": 0.000208,
-          "max": 0.013833,
-          "mean": 0.000306,
-          "median": 0.00025,
-          "p95": 0.000375,
-          "p99": 0.001042,
-          "stddev": 0.000272,
-          "opsPerSec": 4000000
+        "encoding": {
+          "binary8": {
+            "n": 10000,
+            "min": 0.000417,
+            "max": 0.025833,
+            "mean": 0.000578,
+            "median": 0.000541,
+            "q25": 0.0005,
+            "q75": 0.000542,
+            "iqr": 0.000042,
+            "p95": 0.001208,
+            "p99": 0.001417,
+            "stddev": 0.000369,
+            "opsPerSec": 1848429
+          },
+          "binary12": {
+            "n": 10000,
+            "min": 0.000583,
+            "max": 0.043708,
+            "mean": 0.000828,
+            "median": 0.000708,
+            "q25": 0.000666,
+            "q75": 0.00075,
+            "iqr": 0.000084,
+            "p95": 0.001709,
+            "p99": 0.002209,
+            "stddev": 0.000745,
+            "opsPerSec": 1412429
+          },
+          "json": {
+            "n": 10000,
+            "min": 0.009541,
+            "max": 0.191,
+            "mean": 0.010679,
+            "median": 0.01075,
+            "q25": 0.010625,
+            "q75": 0.010833,
+            "iqr": 0.000208,
+            "p95": 0.011042,
+            "p99": 0.013125,
+            "stddev": 0.002701,
+            "opsPerSec": 93023
+          },
+          "speedup8Factor": 19.87,
+          "speedup12Factor": 15.18
         },
-        "json": {
-          "n": 10000,
-          "min": 0.001416,
-          "max": 0.076375,
-          "mean": 0.001646,
-          "median": 0.001625,
-          "p95": 0.001708,
-          "p99": 0.002083,
-          "stddev": 0.000978,
-          "opsPerSec": 615385
-        },
-        "speedup8Factor": 7.78,
-        "speedup12Factor": 6.5
+        "decoding": {
+          "binary8": {
+            "n": 10000,
+            "min": 0.000333,
+            "max": 0.087083,
+            "mean": 0.000455,
+            "median": 0.000417,
+            "q25": 0.000375,
+            "q75": 0.000417,
+            "iqr": 0.000042,
+            "p95": 0.000541,
+            "p99": 0.000708,
+            "stddev": 0.001537,
+            "opsPerSec": 2398082
+          },
+          "binary12": {
+            "n": 10000,
+            "min": 0.000375,
+            "max": 0.062667,
+            "mean": 0.000541,
+            "median": 0.0005,
+            "q25": 0.000458,
+            "q75": 0.0005,
+            "iqr": 0.000042,
+            "p95": 0.000625,
+            "p99": 0.000791,
+            "stddev": 0.001458,
+            "opsPerSec": 2000000
+          },
+          "json": {
+            "n": 10000,
+            "min": 0.011375,
+            "max": 0.19225,
+            "mean": 0.012745,
+            "median": 0.012666,
+            "q25": 0.011958,
+            "q75": 0.013167,
+            "iqr": 0.001209,
+            "p95": 0.013958,
+            "p99": 0.017041,
+            "stddev": 0.002999,
+            "opsPerSec": 78952
+          },
+          "speedup8Factor": 30.37,
+          "speedup12Factor": 25.33
+        }
       },
-      "decoding": {
-        "binary8": {
-          "n": 10000,
-          "min": 0.000125,
-          "max": 0.071292,
-          "mean": 0.000219,
-          "median": 0.000167,
-          "p95": 0.000292,
-          "p99": 0.0005,
-          "stddev": 0.000967,
-          "opsPerSec": 5988024
+      "250": {
+        "collaboratorCount": 250,
+        "payload": {
+          "binary8Bytes": 2000,
+          "binary12Bytes": 3000,
+          "jsonBytes": 17257,
+          "reduction8Pct": 88.41,
+          "reduction12Pct": 82.62
         },
-        "binary12": {
-          "n": 10000,
-          "min": 0.000166,
-          "max": 0.076958,
-          "mean": 0.000264,
-          "median": 0.000209,
-          "p95": 0.000375,
-          "p99": 0.000541,
-          "stddev": 0.001005,
-          "opsPerSec": 4784689
+        "encoding": {
+          "binary8": {
+            "n": 10000,
+            "min": 0.000958,
+            "max": 1.179,
+            "mean": 0.001359,
+            "median": 0.001125,
+            "q25": 0.001042,
+            "q75": 0.001167,
+            "iqr": 0.000125,
+            "p95": 0.001917,
+            "p99": 0.002417,
+            "stddev": 0.011989,
+            "opsPerSec": 888889
+          },
+          "binary12": {
+            "n": 10000,
+            "min": 0.001291,
+            "max": 0.265167,
+            "mean": 0.00174,
+            "median": 0.0015,
+            "q25": 0.001375,
+            "q75": 0.001792,
+            "iqr": 0.000417,
+            "p95": 0.002541,
+            "p99": 0.00325,
+            "stddev": 0.00308,
+            "opsPerSec": 666667
+          },
+          "json": {
+            "n": 10000,
+            "min": 0.022542,
+            "max": 0.157625,
+            "mean": 0.025886,
+            "median": 0.025791,
+            "q25": 0.0255,
+            "q75": 0.026,
+            "iqr": 0.0005,
+            "p95": 0.026875,
+            "p99": 0.032083,
+            "stddev": 0.004287,
+            "opsPerSec": 38773
+          },
+          "speedup8Factor": 22.93,
+          "speedup12Factor": 17.19
         },
-        "json": {
-          "n": 10000,
-          "min": 0.004041,
-          "max": 0.071542,
-          "mean": 0.004551,
-          "median": 0.004625,
-          "p95": 0.00475,
-          "p99": 0.005375,
-          "stddev": 0.001099,
-          "opsPerSec": 216216
-        },
-        "speedup8Factor": 27.69,
-        "speedup12Factor": 22.13
-      }
-    },
-    "100": {
-      "collaboratorCount": 100,
-      "payload": {
-        "binary8Bytes": 800,
-        "binary12Bytes": 1200,
-        "jsonBytes": 6798,
-        "reduction8Pct": 88.23,
-        "reduction12Pct": 82.35
+        "decoding": {
+          "binary8": {
+            "n": 10000,
+            "min": 0.000833,
+            "max": 0.0975,
+            "mean": 0.001113,
+            "median": 0.001,
+            "q25": 0.000958,
+            "q75": 0.001042,
+            "iqr": 0.000084,
+            "p95": 0.001292,
+            "p99": 0.001583,
+            "stddev": 0.002265,
+            "opsPerSec": 1000000
+          },
+          "binary12": {
+            "n": 10000,
+            "min": 0.001041,
+            "max": 0.092459,
+            "mean": 0.001359,
+            "median": 0.001209,
+            "q25": 0.001208,
+            "q75": 0.001333,
+            "iqr": 0.000125,
+            "p95": 0.001542,
+            "p99": 0.00175,
+            "stddev": 0.002265,
+            "opsPerSec": 827130
+          },
+          "json": {
+            "n": 10000,
+            "min": 0.028,
+            "max": 0.144,
+            "mean": 0.030869,
+            "median": 0.031375,
+            "q25": 0.029083,
+            "q75": 0.031708,
+            "iqr": 0.002625,
+            "p95": 0.032208,
+            "p99": 0.036333,
+            "stddev": 0.003416,
+            "opsPerSec": 31873
+          },
+          "speedup8Factor": 31.37,
+          "speedup12Factor": 25.95
+        }
       },
-      "encoding": {
-        "binary8": {
-          "n": 10000,
-          "min": 0.000208,
-          "max": 0.02675,
-          "mean": 0.000358,
-          "median": 0.000292,
-          "p95": 0.000958,
-          "p99": 0.001125,
-          "stddev": 0.000398,
-          "opsPerSec": 3424658
+      "500": {
+        "collaboratorCount": 500,
+        "payload": {
+          "binary8Bytes": 4000,
+          "binary12Bytes": 6000,
+          "jsonBytes": 34606,
+          "reduction8Pct": 88.44,
+          "reduction12Pct": 82.66
         },
-        "binary12": {
-          "n": 10000,
-          "min": 0.000333,
-          "max": 0.013084,
-          "mean": 0.000508,
-          "median": 0.000417,
-          "p95": 0.001167,
-          "p99": 0.001333,
-          "stddev": 0.000341,
-          "opsPerSec": 2398082
+        "encoding": {
+          "binary8": {
+            "n": 10000,
+            "min": 0.001875,
+            "max": 2.864792,
+            "mean": 0.002699,
+            "median": 0.002167,
+            "q25": 0.002125,
+            "q75": 0.002458,
+            "iqr": 0.000333,
+            "p95": 0.003292,
+            "p99": 0.003708,
+            "stddev": 0.028707,
+            "opsPerSec": 461467
+          },
+          "binary12": {
+            "n": 10000,
+            "min": 0.002458,
+            "max": 0.242709,
+            "mean": 0.003012,
+            "median": 0.002792,
+            "q25": 0.002791,
+            "q75": 0.002917,
+            "iqr": 0.000126,
+            "p95": 0.003792,
+            "p99": 0.004291,
+            "stddev": 0.002794,
+            "opsPerSec": 358166
+          },
+          "json": {
+            "n": 10000,
+            "min": 0.044375,
+            "max": 0.206125,
+            "mean": 0.050257,
+            "median": 0.050292,
+            "q25": 0.049709,
+            "q75": 0.050708,
+            "iqr": 0.000999,
+            "p95": 0.05225,
+            "p99": 0.058417,
+            "stddev": 0.005148,
+            "opsPerSec": 19884
+          },
+          "speedup8Factor": 23.21,
+          "speedup12Factor": 18.01
         },
-        "json": {
-          "n": 10000,
-          "min": 0.002916,
-          "max": 0.063,
-          "mean": 0.003381,
-          "median": 0.003375,
-          "p95": 0.003542,
-          "p99": 0.003917,
-          "stddev": 0.000912,
-          "opsPerSec": 296296
-        },
-        "speedup8Factor": 11.56,
-        "speedup12Factor": 8.09
-      },
-      "decoding": {
-        "binary8": {
-          "n": 10000,
-          "min": 0.00025,
-          "max": 0.062125,
-          "mean": 0.000382,
-          "median": 0.000333,
-          "p95": 0.000583,
-          "p99": 0.000792,
-          "stddev": 0.000889,
-          "opsPerSec": 3003003
-        },
-        "binary12": {
-          "n": 10000,
-          "min": 0.000333,
-          "max": 0.047708,
-          "mean": 0.000471,
-          "median": 0.000417,
-          "p95": 0.000583,
-          "p99": 0.000708,
-          "stddev": 0.000887,
-          "opsPerSec": 2398082
-        },
-        "json": {
-          "n": 10000,
-          "min": 0.008125,
-          "max": 0.063333,
-          "mean": 0.009098,
-          "median": 0.009084,
-          "p95": 0.00925,
-          "p99": 0.009416,
-          "stddev": 0.0009,
-          "opsPerSec": 110084
-        },
-        "speedup8Factor": 27.28,
-        "speedup12Factor": 21.78
-      }
-    },
-    "250": {
-      "collaboratorCount": 250,
-      "payload": {
-        "binary8Bytes": 2000,
-        "binary12Bytes": 3000,
-        "jsonBytes": 17257,
-        "reduction8Pct": 88.41,
-        "reduction12Pct": 82.62
-      },
-      "encoding": {
-        "binary8": {
-          "n": 10000,
-          "min": 0.0005,
-          "max": 0.013292,
-          "mean": 0.00071,
-          "median": 0.000625,
-          "p95": 0.001416,
-          "p99": 0.001542,
-          "stddev": 0.000439,
-          "opsPerSec": 1600000
-        },
-        "binary12": {
-          "n": 10000,
-          "min": 0.00075,
-          "max": 0.99325,
-          "mean": 0.001404,
-          "median": 0.000917,
-          "p95": 0.001834,
-          "p99": 0.002208,
-          "stddev": 0.01234,
-          "opsPerSec": 1090513
-        },
-        "json": {
-          "n": 10000,
-          "min": 0.007333,
-          "max": 0.052875,
-          "mean": 0.008314,
-          "median": 0.00825,
-          "p95": 0.0085,
-          "p99": 0.008791,
-          "stddev": 0.001076,
-          "opsPerSec": 121212
-        },
-        "speedup8Factor": 13.2,
-        "speedup12Factor": 9
-      },
-      "decoding": {
-        "binary8": {
-          "n": 10000,
-          "min": 0.000666,
-          "max": 0.052333,
-          "mean": 0.000909,
-          "median": 0.000792,
-          "p95": 0.001208,
-          "p99": 0.001583,
-          "stddev": 0.001225,
-          "opsPerSec": 1262626
-        },
-        "binary12": {
-          "n": 10000,
-          "min": 0.000916,
-          "max": 0.038542,
-          "mean": 0.001262,
-          "median": 0.001167,
-          "p95": 0.001541,
-          "p99": 0.00175,
-          "stddev": 0.001312,
-          "opsPerSec": 856898
-        },
-        "json": {
-          "n": 10000,
-          "min": 0.020458,
-          "max": 0.076708,
-          "mean": 0.022784,
-          "median": 0.022625,
-          "p95": 0.023292,
-          "p99": 0.027166,
-          "stddev": 0.00181,
-          "opsPerSec": 44199
-        },
-        "speedup8Factor": 28.57,
-        "speedup12Factor": 19.39
-      }
-    },
-    "500": {
-      "collaboratorCount": 500,
-      "payload": {
-        "binary8Bytes": 4000,
-        "binary12Bytes": 6000,
-        "jsonBytes": 34606,
-        "reduction8Pct": 88.44,
-        "reduction12Pct": 82.66
-      },
-      "encoding": {
-        "binary8": {
-          "n": 10000,
-          "min": 0.001041,
-          "max": 0.017041,
-          "mean": 0.001429,
-          "median": 0.001208,
-          "p95": 0.002208,
-          "p99": 0.002583,
-          "stddev": 0.000632,
-          "opsPerSec": 827815
-        },
-        "binary12": {
-          "n": 10000,
-          "min": 0.001458,
-          "max": 2.080833,
-          "mean": 0.002335,
-          "median": 0.001708,
-          "p95": 0.002834,
-          "p99": 0.003834,
-          "stddev": 0.022214,
-          "opsPerSec": 585480
-        },
-        "json": {
-          "n": 10000,
-          "min": 0.014417,
-          "max": 0.068584,
-          "mean": 0.016338,
-          "median": 0.016208,
-          "p95": 0.016667,
-          "p99": 0.018833,
-          "stddev": 0.001592,
-          "opsPerSec": 61698
-        },
-        "speedup8Factor": 13.42,
-        "speedup12Factor": 9.49
-      },
-      "decoding": {
-        "binary8": {
-          "n": 10000,
-          "min": 0.00125,
-          "max": 0.056209,
-          "mean": 0.001642,
-          "median": 0.001459,
-          "p95": 0.002042,
-          "p99": 0.002458,
-          "stddev": 0.001969,
-          "opsPerSec": 685401
-        },
-        "binary12": {
-          "n": 10000,
-          "min": 0.00175,
-          "max": 0.066,
-          "mean": 0.002432,
-          "median": 0.00225,
-          "p95": 0.002917,
-          "p99": 0.003333,
-          "stddev": 0.002235,
-          "opsPerSec": 444444
-        },
-        "json": {
-          "n": 10000,
-          "min": 0.040125,
-          "max": 0.100125,
-          "mean": 0.045154,
-          "median": 0.044916,
-          "p95": 0.046417,
-          "p99": 0.05175,
-          "stddev": 0.0022,
-          "opsPerSec": 22264
-        },
-        "speedup8Factor": 30.79,
-        "speedup12Factor": 19.96
+        "decoding": {
+          "binary8": {
+            "n": 10000,
+            "min": 0.001625,
+            "max": 0.080958,
+            "mean": 0.002096,
+            "median": 0.001917,
+            "q25": 0.001875,
+            "q75": 0.002041,
+            "iqr": 0.000166,
+            "p95": 0.002375,
+            "p99": 0.002625,
+            "stddev": 0.002713,
+            "opsPerSec": 521648
+          },
+          "binary12": {
+            "n": 10000,
+            "min": 0.001916,
+            "max": 0.100875,
+            "mean": 0.002597,
+            "median": 0.002375,
+            "q25": 0.00225,
+            "q75": 0.002583,
+            "iqr": 0.000333,
+            "p95": 0.002916,
+            "p99": 0.00325,
+            "stddev": 0.003306,
+            "opsPerSec": 421053
+          },
+          "json": {
+            "n": 10000,
+            "min": 0.055875,
+            "max": 0.188917,
+            "mean": 0.061697,
+            "median": 0.062583,
+            "q25": 0.058792,
+            "q75": 0.06325,
+            "iqr": 0.004458,
+            "p95": 0.064208,
+            "p99": 0.071584,
+            "stddev": 0.005194,
+            "opsPerSec": 15979
+          },
+          "speedup8Factor": 32.65,
+          "speedup12Factor": 26.35
+        }
       }
     }
-  }
+  },
+  "warnings": [
+    "EXPERIMENTAL PROTOTYPE: 8-byte codec uses a 16-bit user hash (7.28% collision risk at 100 users) and is not wired into the live WebSocket collaboration channel."
+  ]
 }

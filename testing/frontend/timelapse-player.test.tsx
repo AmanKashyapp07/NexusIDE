@@ -1,36 +1,27 @@
 import { describe, it, expect } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
-import { useState } from 'react';
+import {
+  fallbackColor,
+  hexToRgba,
+  base64ToUint8Array,
+} from '../../frontend/src/components/Editor/TimelapseReplayer';
 
-describe('useTimelapsePlayer Scrubber Hook Suite', () => {
-  it('controls playback speed and scrubber frame position accurately', () => {
-    const useTimelapseScrubber = (totalFrames: number) => {
-      const [currentFrame, setCurrentFrame] = useState(0);
-      const [isPlaying, setIsPlaying] = useState(false);
-      const [speed, setSpeed] = useState<1 | 2 | 4>(1);
+describe('TimelapseReplayer Pure Utilities (Real Module)', () => {
+  it('maps client IDs deterministically to hex palette colors', () => {
+    const c1 = fallbackColor(42);
+    const c2 = fallbackColor(42);
+    const cNeg = fallbackColor(-42);
+    expect(c1).toMatch(/^#[0-9a-f]{6}$/i);
+    expect(c1).toBe(c2);
+    expect(cNeg).toBe(c1);
+  });
 
-      const play = () => setIsPlaying(true);
-      const pause = () => setIsPlaying(false);
-      const stepForward = () => setCurrentFrame(f => Math.min(totalFrames - 1, f + speed));
+  it('converts 6-digit hex colors to rgba with requested alpha', () => {
+    expect(hexToRgba('#22c55e', 0.25)).toBe('rgba(34,197,94,0.25)');
+  });
 
-      return { currentFrame, isPlaying, speed, setSpeed, play, pause, stepForward };
-    };
-
-    const { result } = renderHook(() => useTimelapseScrubber(100));
-
-    expect(result.current.currentFrame).toBe(0);
-
-    act(() => {
-      result.current.play();
-      result.current.setSpeed(2);
-    });
-
-    act(() => {
-      result.current.stepForward();
-    });
-
-    expect(result.current.isPlaying).toBe(true);
-    expect(result.current.speed).toBe(2);
-    expect(result.current.currentFrame).toBe(2);
+  it('decodes base64 payloads into exact Uint8Array bytes', () => {
+    const encoded = btoa('nexus-crdt');
+    const decoded = base64ToUint8Array(encoded);
+    expect(new TextDecoder().decode(decoded)).toBe('nexus-crdt');
   });
 });

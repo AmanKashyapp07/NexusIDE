@@ -1,101 +1,202 @@
 {
   "benchmark": "Docker Container Pool Lifecycle & Exhaustion Audit",
-  "timestamp": "2026-11-14T07:53:41.641Z",
-  "benchmarkRunId": "nexus-bench-1794642814264-13616",
-  "evidenceTiers": {
-    "warmCheckout": "Tier A (Production Component Integration: warmPoolManager.popTerminalContainer())",
-    "coldProvisioning": "Tier B (Equivalent Infrastructure Baseline: Docker container with equivalent production cgroup/volume configuration)",
-    "onDemandFallback": "Tier A (Production Component Integration under Pool Depletion)"
-  },
-  "sampleCaveat": "n=5 observations per condition. Tail percentiles (p95/p99) reflect max observation in small sample size.",
+  "tier": "Tier A (Warm/Fallback) / Tier B (Cold Baseline)",
+  "timestamp": "2026-12-19T13:01:24.457Z",
+  "gitSha": "86ba720",
+  "mode": "full",
   "environment": {
-    "platform": "darwin",
-    "arch": "arm64",
-    "dockerVersion": "29.5.2",
-    "dockerSocket": "/Users/amankashyap/.docker/run/docker.sock"
+    "timestamp": "2026-12-19T13:01:01.537Z",
+    "os": {
+      "platform": "darwin",
+      "release": "27.2.0",
+      "arch": "arm64",
+      "cpus": 10,
+      "cpuModel": "Apple M4",
+      "totalMemoryGb": 16,
+      "freeMemoryGb": 0.13
+    },
+    "runtime": {
+      "node": "v20.20.0",
+      "v8": "11.3.244.8-node.33",
+      "uv": "1.46.0"
+    },
+    "services": {
+      "docker": {
+        "available": true,
+        "version": "29.9.3",
+        "socket": "/Users/amankashyap/.docker/run/docker.sock",
+        "containers": 2,
+        "images": 1
+      },
+      "redis": {
+        "available": true,
+        "version": "8.8.0",
+        "host": "127.0.0.1",
+        "port": 6379
+      },
+      "postgres": {
+        "available": true,
+        "version": "PostgreSQL 14.20 (Homebrew) on aarch64-apple-darwin25.1.0, compiled by Apple clang version 17.0.0 (clang-1700.4.4.1), 64-bit",
+        "database": "sandbox"
+      }
+    }
+  },
+  "config": {
+    "trials": 25,
+    "benchmarkRunId": "nexus-bench-1797685261533-610097",
+    "image": "sandbox-dev-env:latest",
+    "enableWarmPool": true,
+    "enableDockerCgroups": true
   },
   "results": {
     "coldProvisioning": {
       "samplesMs": [
-        118.48,
-        101.38,
-        154.88,
-        131.13,
-        115.07
+        86.16,
+        74.06,
+        71.21,
+        75.23,
+        73.95,
+        73.91,
+        142.49,
+        76.27,
+        73.38,
+        72.7,
+        74.98,
+        76.02,
+        90.46,
+        76.52,
+        83.54,
+        78.59,
+        86.17,
+        78.81,
+        75.28,
+        84.49,
+        75.78,
+        90.82,
+        77.37,
+        86.6,
+        83.66
       ],
       "stats": {
-        "n": 5,
-        "min": 101.38,
-        "max": 154.88,
-        "mean": 124.188,
-        "median": 118.48,
-        "p95": 154.88,
-        "p99": 154.88,
-        "p95SampleWarning": "Sample size n=5 insufficient for distinct p95 (floor(n*0.95)=4 selects max observation; requires n>=21)",
-        "p99SampleWarning": "Sample size n=5 insufficient for distinct p99 (floor(n*0.99)=4 selects max observation; requires n>=101)",
-        "stddev": 18.033936,
-        "opsPerSec": 8
+        "n": 25,
+        "min": 71.21,
+        "max": 142.49,
+        "mean": 81.538,
+        "median": 76.52,
+        "q25": 74.98,
+        "q75": 84.49,
+        "iqr": 9.51,
+        "p95": 90.82,
+        "p99": 142.49,
+        "p99SampleWarning": "Sample size n=25 insufficient for distinct p99 (floor(n*0.99)=24 selects max observation; requires n>=101)",
+        "stddev": 13.655164,
+        "opsPerSec": 13
       }
     },
     "warmCheckout": {
       "samplesMs": [
-        0.3264,
-        0.2806,
-        0.7563,
-        0.2697,
-        0.3324
+        0.2853,
+        0.6918,
+        0.364,
+        0.3515,
+        0.419,
+        0.4005,
+        0.3055,
+        0.6461,
+        0.1854,
+        0.1997,
+        0.2956,
+        0.4167,
+        0.414,
+        0.364,
+        0.2913,
+        0.2582,
+        0.3375,
+        0.2936,
+        0.2954,
+        0.2331,
+        0.2502,
+        0.2802,
+        0.3297,
+        0.1467,
+        0.2134
       ],
       "stats": {
-        "n": 5,
-        "min": 0.2697,
-        "max": 0.7563,
-        "mean": 0.39308,
-        "median": 0.3264,
-        "p95": 0.7563,
-        "p99": 0.7563,
-        "p95SampleWarning": "Sample size n=5 insufficient for distinct p95 (floor(n*0.95)=4 selects max observation; requires n>=21)",
-        "p99SampleWarning": "Sample size n=5 insufficient for distinct p99 (floor(n*0.99)=4 selects max observation; requires n>=101)",
-        "stddev": 0.183266,
-        "opsPerSec": 3064
+        "n": 25,
+        "min": 0.1467,
+        "max": 0.6918,
+        "mean": 0.330736,
+        "median": 0.2956,
+        "q25": 0.2582,
+        "q75": 0.364,
+        "iqr": 0.1058,
+        "p95": 0.6461,
+        "p99": 0.6918,
+        "p99SampleWarning": "Sample size n=25 insufficient for distinct p99 (floor(n*0.99)=24 selects max observation; requires n>=101)",
+        "stddev": 0.122862,
+        "opsPerSec": 3383
       },
       "verifiedPrewarmed": true
     },
     "onDemandFallback": {
       "samplesMs": [
-        110.99,
-        96.2,
-        112.81,
-        112.08,
-        102.86
+        99.1,
+        115.35,
+        104.7,
+        100.1,
+        99.97,
+        94.33,
+        94.58,
+        95.37,
+        83.9,
+        98.58,
+        106.18,
+        91.29,
+        92.54,
+        97.33,
+        103.31,
+        92.04,
+        91.68,
+        106.5,
+        91.16,
+        104.77,
+        95.5,
+        97.8,
+        96.37,
+        103.59,
+        107.47
       ],
       "stats": {
-        "n": 5,
-        "min": 96.2,
-        "max": 112.81,
-        "mean": 106.988,
-        "median": 110.99,
-        "p95": 112.81,
-        "p99": 112.81,
-        "p95SampleWarning": "Sample size n=5 insufficient for distinct p95 (floor(n*0.95)=4 selects max observation; requires n>=21)",
-        "p99SampleWarning": "Sample size n=5 insufficient for distinct p99 (floor(n*0.99)=4 selects max observation; requires n>=101)",
-        "stddev": 6.469335,
-        "opsPerSec": 9
+        "n": 25,
+        "min": 83.9,
+        "max": 115.35,
+        "mean": 98.5404,
+        "median": 97.8,
+        "q25": 94.33,
+        "q75": 103.59,
+        "iqr": 9.26,
+        "p95": 107.47,
+        "p99": 115.35,
+        "p99SampleWarning": "Sample size n=25 insufficient for distinct p99 (floor(n*0.99)=24 selects max observation; requires n>=101)",
+        "stddev": 6.693109,
+        "opsPerSec": 10
       },
       "verifiedEmptyPoolBeforeEachPop": true
     },
     "comparison": {
-      "coldMedianMs": 118.48,
-      "warmCheckoutMedianMs": 0.3264,
-      "onDemandFallbackMedianMs": 110.99,
-      "warmCheckoutSpeedupVsCold": 363,
-      "warmCheckoutLatencyReductionPct": 99.72,
+      "coldMedianMs": 76.52,
+      "warmCheckoutMedianMs": 0.2956,
+      "onDemandFallbackMedianMs": 97.8,
+      "warmCheckoutSpeedupVsCold": 258.9,
+      "warmCheckoutLatencyReductionPct": 99.61,
       "onDemandMatchesColdProvisioning": true
     },
     "cleanupVerification": {
-      "benchmarkRunId": "nexus-bench-1794642814264-13616",
-      "removedContainersCount": 27,
+      "benchmarkRunId": "nexus-bench-1797685261533-610097",
+      "removedContainersCount": 127,
       "zeroOrphansVerified": true,
       "remainingBenchmarkContainers": 0
     }
-  }
+  },
+  "warnings": []
 }

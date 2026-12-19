@@ -44,6 +44,7 @@ export class WorkerPoolService {
   private nextTaskId = 1;
   private poolSize: number;
   private workerScriptPath: string;
+  private isTerminated = false;
 
   constructor(options: WorkerPoolOptions = {}) {
     const numCpus = os.cpus().length || 2;
@@ -91,7 +92,7 @@ export class WorkerPoolService {
       });
 
       worker.on('exit', (code) => {
-        if (code !== 0) {
+        if (!this.isTerminated && code !== 0) {
           console.warn(`[WorkerPool] Worker ${index} exited with code ${code}`);
           this.recreateWorker(index);
         }
@@ -105,6 +106,7 @@ export class WorkerPoolService {
   }
 
   private recreateWorker(index: number): void {
+    if (this.isTerminated) return;
     const idleIdx = this.idleWorkerIndices.indexOf(index);
     if (idleIdx !== -1) {
       this.idleWorkerIndices.splice(idleIdx, 1);
@@ -200,6 +202,7 @@ export class WorkerPoolService {
   }
 
   public terminate(): void {
+    this.isTerminated = true;
     for (const worker of this.workers) {
       worker.terminate().catch(() => {});
     }

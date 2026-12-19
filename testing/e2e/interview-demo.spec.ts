@@ -9,7 +9,7 @@ import {
 test.describe('Live Practical Interview Demo - End-to-End Verification', () => {
   test.describe.configure({ mode: 'serial' });
 
-  test('executes complete 5-phase practical interview demonstration from demo.md', async ({ page, context, request }) => {
+  test('executes complete 5-phase practical interview demonstration from INTERVIEW-DEMO.md', async ({ page, context, request }) => {
     // Increase test timeout for full 5-stage demonstration
     test.setTimeout(180000);
 
@@ -182,8 +182,8 @@ test.describe('Live Practical Interview Demo - End-to-End Verification', () => {
       await demoPage.click('button:has-text("Restore to this snapshot")');
       await demoPage.click('button:has-text("Confirm Restore")');
 
-      console.log('[Demo E2E] Phase 5: Waiting for workspace restore reload...');
-      await demoPage.waitForTimeout(3000);
+      console.log('[Demo E2E] Phase 5: Waiting for workspace restore sync...');
+      await expect(demoPage.locator('text=Snapshot History')).toBeHidden({ timeout: 15000 }).catch(() => {});
       await waitForBootComplete(demoPage);
 
       console.log('[Demo E2E] Phase 5: Re-opening engine.py in restored workspace...');

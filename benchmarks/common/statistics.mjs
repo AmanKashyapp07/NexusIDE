@@ -21,6 +21,10 @@ export class Statistics {
       ? sorted[Math.floor(n / 2)]
       : (sorted[n / 2 - 1] + sorted[n / 2]) / 2;
 
+    const q25 = sorted[Math.floor((n - 1) * 0.25)];
+    const q75 = sorted[Math.floor((n - 1) * 0.75)];
+    const iqr = q75 - q25;
+
     const p95Index = Math.min(n - 1, Math.floor(n * 0.95));
     const p99Index = Math.min(n - 1, Math.floor(n * 0.99));
     const p95 = sorted[p95Index];
@@ -39,6 +43,9 @@ export class Statistics {
       max: Number(max.toFixed(6)),
       mean: Number(mean.toFixed(6)),
       median: Number(median.toFixed(6)),
+      q25: Number(q25.toFixed(6)),
+      q75: Number(q75.toFixed(6)),
+      iqr: Number(iqr.toFixed(6)),
       p95: Number(p95.toFixed(6)),
       p99: Number(p99.toFixed(6)),
       p95SampleWarning: isP95AtMax

@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures';
 import {
   APP_URL,
   API_URL,
@@ -20,7 +20,7 @@ import {
 
 test.describe('Live Preview & Multi-Port Container Proxy Engine', () => {
 
-  test('1. proxies default dev server on port 3000 and renders HTML content', async ({ page, request }) => {
+  test('1. proxies default dev server on port 3000 and renders HTML content', async ({ page, request, trackWorkspace }) => {
     const timestamp = Date.now();
     const username = `PreviewUser1_${timestamp}`;
     const token = await loginUser(page, request, username);
@@ -30,6 +30,7 @@ test.describe('Live Preview & Multi-Port Container Proxy Engine', () => {
     await page.click('button:has-text("Create Now")');
     await page.waitForURL(/\/ide\/[0-9a-fA-F-]{36}/);
     const workspaceId = extractWorkspaceId(page.url());
+    trackWorkspace(workspaceId, token);
     await waitForBootComplete(page);
     await waitForSocketConnect(page);
 
@@ -46,20 +47,20 @@ test.describe('Live Preview & Multi-Port Container Proxy Engine', () => {
     // Launch background HTTP server on default port 3000
     await page.keyboard.type(`echo "<html><body><h1 id='title'>NexusIDE Live Preview Test Page</h1></body></html>" > index.html && python3 -m http.server 3000 &`, { delay: 10 });
     await page.keyboard.press('Enter');
-    await page.waitForTimeout(2000);
 
-    // Access the preview proxy endpoint directly with Bearer auth token
+    // Poll the preview proxy endpoint until the container dev server responds
     const previewUrl = `${API_URL}/workspace/${workspaceId}/preview/`;
-    const previewRes = await request.get(previewUrl, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    expect(previewRes.status()).toBe(200);
-
-    const htmlBody = await previewRes.text();
-    expect(htmlBody).toContain('NexusIDE Live Preview Test Page');
+    await expect(async () => {
+      const previewRes = await request.get(previewUrl, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      expect(previewRes.status()).toBe(200);
+      expect(await previewRes.text()).toContain('NexusIDE Live Preview Test Page');
+    }).toPass({ timeout: 15000, intervals: [500] });
   });
 
-  test('2. supports multi-port dev servers (8080, 5000) via URL path and query parameters', async ({ page, request }) => {
+  test('2. supports multi-port dev servers (8080, 5000) via URL path and query parameters', async ({ page, request, trackWorkspace }) => {
+    test.skip(process.platform === 'darwin', 'Docker Desktop on macOS does not route unpublished container bridge IPs directly from host');
     const timestamp = Date.now();
     const username = `MultiPortUser_${timestamp}`;
     const token = await loginUser(page, request, username);
@@ -68,6 +69,7 @@ test.describe('Live Preview & Multi-Port Container Proxy Engine', () => {
     await page.click('button:has-text("Create Now")');
     await page.waitForURL(/\/ide\/[0-9a-fA-F-]{36}/);
     const workspaceId = extractWorkspaceId(page.url());
+    trackWorkspace(workspaceId, token);
     await waitForBootComplete(page);
     await waitForSocketConnect(page);
 
@@ -81,15 +83,16 @@ test.describe('Live Preview & Multi-Port Container Proxy Engine', () => {
     // Launch python HTTP server on port 8080 bound to 0.0.0.0 for container bridge IP access
     await page.keyboard.type(`mkdir -p app8080 && echo "<h1>App Port 8080</h1>" > app8080/index.html && (cd app8080 && python3 -m http.server 8080 --bind 0.0.0.0 &)`, { delay: 10 });
     await page.keyboard.press('Enter');
-    await page.waitForTimeout(2000);
 
-    // 1. Verify URL path segment syntax (/preview/8080/)
+    // 1. Poll URL path segment syntax (/preview/8080/)
     const portPathUrl = `${API_URL}/workspace/${workspaceId}/preview/8080/`;
-    const pathRes = await request.get(portPathUrl, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    expect(pathRes.status()).toBe(200);
-    expect(await pathRes.text()).toContain('App Port 8080');
+    await expect(async () => {
+      const pathRes = await request.get(portPathUrl, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      expect(pathRes.status()).toBe(200);
+      expect(await pathRes.text()).toContain('App Port 8080');
+    }).toPass({ timeout: 15000, intervals: [500] });
 
     // 2. Verify Query parameter syntax (/preview/?port=8080)
     const queryParamUrl = `${API_URL}/workspace/${workspaceId}/preview/?port=8080`;

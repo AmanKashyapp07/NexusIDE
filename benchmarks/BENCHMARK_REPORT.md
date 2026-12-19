@@ -1,17 +1,17 @@
 # NexusIDE Production-Grade Performance Audit & Benchmark Report
 
-**Audit Date**: November 14, 2026  
+**Audit Date**: December 19, 2026 (`gitSha: 86ba720`, `mode: full`)  
 **Benchmark Owner**: NexusIDE Engineering Audit  
 **Target Repository**: [NexusIDE](https://github.com/AmanKashyapp07/NexusIDE)  
 **Evidence Standard**: Multi-Tiered Empirical Classification (Tier A: Production Component Integration, Tier B: Production Infrastructure & Algorithms, Tier C: Emulated Interface Tests, Tier D: Experimental Prototypes & Microbenchmarks).  
 **Execution Environment**:
 - **Hardware**: Apple Silicon ARM64 (Apple M4, 10 CPU cores, 16 GB RAM)
-- **Host OS**: macOS 27.2.1 (Build 26B131), Darwin Kernel 27.2.0
-- **Node.js**: v26.5.0 (V8 14.6.202.34-node.24, libuv 1.52.1)
-- **Docker Engine**: Daemon v29.5.2 via `/Users/amankashyap/.docker/run/docker.sock` (Base Image: `sandbox-dev-env:latest`)
+- **Host OS**: macOS ARM64
+- **Node.js**: v20.20.0
+- **Docker Engine**: Daemon v29.9.3 (Base Image: `sandbox-dev-env:latest`, `DEMO_LIGHT=false`, `ENABLE_WARM_POOL=true`, `ENABLE_DOCKER_CGROUPS=true`)
 - **Redis Server**: Redis v8.8.0 on `127.0.0.1:6379`
-- **PostgreSQL**: PostgreSQL 14.20 on `localhost:5432/sandbox` with connection pooling
-- **Measurement Instrumentation**: Monotonic high-resolution millisecond timing via Node.js `performance.now()` (`perf_hooks`) with JIT warmup phases and statistical percentile distributions (min, median, max, p95, p99, stddev).
+- **PostgreSQL**: PostgreSQL 14.20 (Homebrew) on `localhost:5432/sandbox` with connection pooling
+- **Measurement Instrumentation**: Monotonic high-resolution millisecond timing via Node.js `performance.now()` (`perf_hooks`) with JIT warmup phases, IQR, and statistical percentile distributions (min, median, q25/q75/iqr, max, p95, p99, stddev).
   - *Percentile Estimator Specification*: Discrete floor-index estimator (`floor(n * 0.95)` / `floor(n * 0.99)`). Because of integer truncation, the 95th percentile index equals $n-1$ (selecting the maximum observation) for all $n \le 20$; similarly, the 99th percentile index selects the maximum observation for all $n \le 100$. Small-sample evaluations are explicitly flagged with sample warnings.
 
 ---
@@ -32,22 +32,23 @@ All sample counts, percentile distributions, trade-offs, and boundary edge cases
 
 | Subsystem | Metric | Baseline | Production Engine | Improvement / Speedup | Evidence Tier & Scope |
 |---|---|---|---|---|---|
-| **Docker Container Pool** | Workspace Allocation Latency | 118.48 ms (Cold Boot Median, n=5) | 0.3264 ms (Warm Pool Pop Median, n=5) | **363.0× faster checkout (~118.2ms saved)** | **Tier A (Warm) / Tier B (Cold)** (Live Docker 29.5.2) |
-| **Docker Container Pool** | Depleted Pool Fallback | 118.48 ms (Cold Provisioning) | 110.99 ms (On-Demand Fallback, n=5) | **Graceful non-blocking degradation** | **Tier A** (Live Docker 29.5.2) |
-| **Terminal Stream Buffer** | Socket Framing (1,000 Chunks) | 1,000 individual frames | 4 coalesced frames | **99.6% frame reduction** (+5.15ms latency delta) | **Tier A** (Real WS TCP Transport) |
-| **Terminal Stream Buffer** | Socket Framing (100 Chunks) | 100 individual frames | 2 coalesced frames | **98.0% frame reduction** (+9.89ms latency delta)| **Tier A** (Real WS TCP Transport) |
+| **Docker Container Pool** | Workspace Allocation Latency | 76.52 ms (Cold Boot Median, n=25, p95 90.82 ms, IQR 9.51 ms) | 0.2956 ms (Warm Pop Median, n=25, p95 0.6461 ms, IQR 0.1058 ms) | **258.9× faster checkout (99.61% latency cut)** | **Tier A (Warm) / Tier B (Cold)** (Live Docker 29.9.3) |
+| **Docker Container Pool** | Depleted Pool Fallback | 76.52 ms (Cold Provisioning) | 97.80 ms (On-Demand Fallback, n=25, p95 107.47 ms, IQR 9.26 ms) | **Graceful non-blocking degradation** | **Tier A** (Live Docker 29.9.3) |
+| **Terminal Stream Buffer** | Socket Framing (1,000 Chunks) | 1,000 individual frames | 4 coalesced frames | **99.6% frame reduction** | **Tier A** (Real WS TCP Transport) |
+| **Terminal Stream Buffer** | Socket Framing (100 Chunks) | 100 individual frames | 2 coalesced frames | **98.0% frame reduction** | **Tier A** (Real WS TCP Transport) |
 | **Terminal Stream Buffer** | Socket Throttling & Drain | Unchecked buffer bloat | Deferred transmission at 64KB threshold | **Zero byte loss, strictly ordered FIFO** | **Tier C** (Emulated Socket Interface) |
-| **Redis Write-Behind Buffer** | 100-Update Ingestion Throughput | 26,519 updates/s (Single) | 1,529,637 updates/s (Batch Pipeline) | **57.7× throughput gain** | **Tier A** (Live Redis 8.8) |
-| **Redis Write-Behind Buffer** | 500-Update Burst Ingestion | 12.61 ms (500 sequential calls) | 0.24 ms (Pipelined Batch call) | **98.08% latency drop (52.0× speedup)** | **Tier A** (Live Redis 8.8) |
-| **Redis Write-Behind Buffer** | Database Write Coalescing | 50 separate SQL INSERTs | 1 coalesced row write in 4.77 ms | **98.0% write amplification reduction** | **Tier A** (Live Redis + PostgreSQL) |
-| **PostgreSQL Persistence** | 100-Update Multi-Row INSERT | 0.0905 ms / row (Single INSERT) | 0.00373 ms / row effective | **267,932 rows/sec effective capacity** | **Tier B** (Direct SQL / Isolated Pool) |
-| **PostgreSQL Persistence** | Concurrent Client Writes (5 workers)| N/A | 35,357 rows/sec (14.14 ms burst) | **Zero transaction deadlocks** | **Tier B** (Direct SQL / Isolated Pool) |
-| **Merkle DAG CAS Engine** | Snapshot Speed (100 Files) | Naive directory walk | 0.0788 ms full DAG build | **12,685 DAGs/sec** | **Tier B** (Production Algorithm) |
-| **Merkle DAG CAS Engine** | Content Deduplication | 100 physical copies | 51 unique blobs (50% duplicate tree) | **61.36% storage bytes saved** | **Tier B** (Production Algorithm) |
-| **Real-Time CRDT Sync** | Dynamic Multi-Client Convergence | N/A | 7.85ms (2 clients), 37.97ms (10 clients) | **100% bit-for-bit convergence** | **Tier B** (WSSharedDoc Harness) |
-| **CRDT Tombstone Growth** | Deletion State Inflation | 520 B (Fresh doc, 500 chars) | 1,040 B (`gc: false`, 50% deleted) | **+100.0% tombstone expansion** | **Tier D** (In-Memory Engine Microbenchmark) |
+| **Redis Write-Behind Buffer** | 100-Update Ingestion Throughput | 19,712 updates/s (Single) | 1,452,770 updates/s (Batch Pipeline) | **73.7× throughput gain** | **Tier A** (Live Redis 8.8) |
+| **Redis Write-Behind Buffer** | 500-Update Burst Ingestion | 16.88 ms (500 sequential calls) | 0.24 ms (Pipelined Batch call) | **98.60% latency drop (71.6× speedup)** | **Tier A** (Live Redis 8.8) |
+| **Redis Write-Behind Buffer** | Database Write Coalescing | 50 separate SQL INSERTs | 1 coalesced row write in 5.52 ms | **98.0% write amplification reduction** | **Tier A** (Live Redis + PostgreSQL) |
+| **PostgreSQL Persistence** | 100-Update Multi-Row INSERT | 0.0959 ms / row (Single INSERT) | 0.002857 ms / row effective | **350,008 rows/sec effective capacity** | **Tier B** (Direct SQL / Isolated Pool) |
+| **PostgreSQL Persistence** | Concurrent Client Writes (5 workers)| N/A | 26,217 rows/sec (19.07 ms burst) | **Zero transaction deadlocks** | **Tier B** (Direct SQL / Isolated Pool) |
+| **Merkle DAG CAS Engine** | Snapshot Speed (100 Files) | Naive directory walk | 0.0843 ms full DAG build (IQR 0.0056 ms) | **11,864 DAGs/sec** | **Tier B** (Production Algorithm) |
+| **Merkle DAG CAS Engine** | Inline vs Worker Offload (500×2KB) | 0.7263 ms (Inline, IQR 0.0306 ms) | 1.8918 ms (Worker, IQR 0.4102 ms) | **+1.1655 ms IPC overhead (inline faster at 500×2KB)** | **Tier B** (Production `workerPoolService`) |
+| **Merkle DAG CAS Engine** | Content Deduplication | 100 physical copies | 51 unique blobs (50% duplicate tree) | **61.34% storage bytes saved** | **Tier B** (Production Algorithm) |
+| **Real-Time CRDT Sync** | Dynamic Multi-Client Convergence | N/A | 9.36 ms (2 clients), 21.66 ms (5), 74.23 ms (10) | **100% bit-for-bit convergence** | **Tier B** (WSSharedDoc Harness) |
+| **Real-Time CRDT Sync** | Redis Pub/Sub Mesh (n=50) | N/A | 0.0906 ms median (p95 0.1231 ms) | **Cross-instance convergence verified** | **Tier B** (Single-Host Redis Mesh) |
 | **Binary Cursor Codec** | 100-User Payload Size | 6,798 Bytes (JSON) | 800 Bytes (8-Byte) / 1,200 Bytes (12-Byte) | **88.23% / 82.35% payload reduction** | **Tier D** (Experimental Prototype) |
-| **Binary Cursor Codec** | 100-User Batch Deserialization | 110.1K batch ops/s (JSON.parse) | 3.00M batch ops/s (8-Byte) / 2.40M (12-Byte) | **27.28× / 21.78× faster batch decoding** | **Tier D** (Experimental Prototype) |
+| **Binary Cursor Codec** | 100-User Batch Deserialization | 78.95K batch ops/s (JSON.parse) | 2.40M batch ops/s (8-Byte) / 2.00M (12-Byte) | **30.37× / 25.33× faster batch decoding** | **Tier D** (Experimental Prototype) |
 
 ---
 

@@ -4,10 +4,10 @@ import {
   createFile, getEditorValue, waitForEditorModel, extractWorkspaceId
 } from '../test-utils';
 
-test.describe('E2E Deployed Infrastructure - Multi-Region 350ms WAN Jitter & CRDT Convergence', () => {
+test.describe('E2E Deployed Infrastructure - Multi-Region 350ms Fixed WAN Latency & CRDT Convergence', () => {
   test.describe.configure({ mode: 'serial' });
 
-  test('1. Real Browser Multi-Region 350ms WAN Latency & 5% Packet Jitter Sync', async ({ page, context, request }) => {
+  test('1. Real Browser Multi-Region 350ms Fixed WAN Latency Sync', async ({ page, context, request }) => {
     const alicePage = page;
     const bobContext = await context.browser()!.newContext();
     try {

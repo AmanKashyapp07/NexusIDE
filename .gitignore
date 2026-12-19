@@ -38,9 +38,12 @@ pnpm-debug.log*
 
 # Testing & Test Coverage Reports
 test-results/
+**/test-results/
 playwright-report/
+**/playwright-report/
 .playwright/
 coverage/
+**/coverage/
 .nyc_output/
 reports/
 

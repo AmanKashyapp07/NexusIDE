@@ -1,8 +1,11 @@
 {
   "benchmark": "Terminal PTY Stream Buffer",
-  "timestamp": "2026-11-14T07:54:07.060Z",
+  "tier": "Tier A (Live WebSocket TCP Transport) / Tier C (Emulated Backpressure)",
+  "timestamp": "2026-12-19T13:00:59.449Z",
+  "gitSha": "86ba720",
+  "mode": "full",
   "environment": {
-    "timestamp": "2026-11-14T07:54:06.982Z",
+    "timestamp": "2026-12-19T13:00:59.368Z",
     "os": {
       "platform": "darwin",
       "release": "27.2.0",
@@ -10,20 +13,20 @@
       "cpus": 10,
       "cpuModel": "Apple M4",
       "totalMemoryGb": 16,
-      "freeMemoryGb": 0.06
+      "freeMemoryGb": 0.2
     },
     "runtime": {
-      "node": "v26.5.0",
-      "v8": "14.6.202.34-node.24",
-      "uv": "1.52.1"
+      "node": "v20.20.0",
+      "v8": "11.3.244.8-node.33",
+      "uv": "1.46.0"
     },
     "services": {
       "docker": {
         "available": true,
-        "version": "29.5.2",
+        "version": "29.9.3",
         "socket": "/Users/amankashyap/.docker/run/docker.sock",
-        "containers": 49,
-        "images": 5
+        "containers": 1,
+        "images": 1
       },
       "redis": {
         "available": true,
@@ -38,17 +41,19 @@
       }
     }
   },
-  "evidenceTier": "Tier A (Live WebSocket TCP Transport + Production TerminalStreamBuffer)",
-  "productionSource": "backend/src/terminal/terminalStreamBuffer.ts",
+  "config": {
+    "wsPort": 49152,
+    "productionSource": "backend/src/terminal/terminalStreamBuffer.ts"
+  },
   "results": {
     "scenarioA_100x256B": {
       "inputChunks": 100,
       "directFrames": 100,
       "bufferedFrames": 2,
       "frameReductionPct": 98,
-      "directDeliveryDurationMs": 1.42,
-      "bufferedDeliveryDurationMs": 11.31,
-      "latencyTradeoffDeltaMs": 9.89,
+      "directDeliveryDurationMs": 1.87,
+      "bufferedDeliveryDurationMs": 11.44,
+      "latencyTradeoffDeltaMs": 9.57,
       "integrityVerified": true
     },
     "scenarioB_1000x64B": {
@@ -56,9 +61,9 @@
       "directFrames": 1000,
       "bufferedFrames": 4,
       "frameReductionPct": 99.6,
-      "directDeliveryDurationMs": 5.29,
-      "bufferedDeliveryDurationMs": 10.44,
-      "latencyTradeoffDeltaMs": 5.15,
+      "directDeliveryDurationMs": 6.31,
+      "bufferedDeliveryDurationMs": 10.74,
+      "latencyTradeoffDeltaMs": 4.42,
       "integrityVerified": true
     },
     "scenarioC_10x8KB": {
@@ -66,8 +71,8 @@
       "directFrames": 10,
       "bufferedFrames": 5,
       "frameReductionPct": 50,
-      "directDeliveryDurationMs": 0.09,
-      "bufferedDeliveryDurationMs": 0.12,
+      "directDeliveryDurationMs": 0.11,
+      "bufferedDeliveryDurationMs": 0.23,
       "integrityVerified": true
     },
     "scenarioD_mixed": {
@@ -75,8 +80,8 @@
       "directFrames": 100,
       "bufferedFrames": 13,
       "frameReductionPct": 87,
-      "directDeliveryDurationMs": 0.51,
-      "bufferedDeliveryDurationMs": 10.37,
+      "directDeliveryDurationMs": 0.65,
+      "bufferedDeliveryDurationMs": 10.59,
       "integrityVerified": true
     },
     "backpressureAudit": {
@@ -91,5 +96,6 @@
       "endToEndPayloadIntegrityVerified": true,
       "scopeNote": "Evaluated transport driver throttling logic and delivery upon drain. Physical OS kernel TCP socket buffer saturation was not performed."
     }
-  }
+  },
+  "warnings": []
 }

@@ -1,35 +1,34 @@
 import { performance } from 'perf_hooks';
-import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import * as net from 'net';
-import Docker from 'dockerode';
+import dotenv from 'dotenv';
 
-// Direct production import
-import { warmPoolManager, docker, WORKSPACE_DATA_DIR } from '../../backend/src/sandbox/pool.js';
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+dotenv.config({ path: path.resolve(__dirname, '../../backend/.env'), quiet: true });
 
+// Ensure full warm pool + Linux cgroups configuration BEFORE importing pool/featureFlags
+process.env.DEMO_LIGHT = 'false';
+process.env.ENABLE_WARM_POOL = 'true';
+process.env.ENABLE_DOCKER_CGROUPS = 'true';
+
+import fs from 'fs';
 import { Statistics } from '../common/statistics.mjs';
 import { CleanupManager } from '../common/cleanup.mjs';
 import { Assertions } from '../common/assertions.mjs';
 import { BenchmarkLogger } from '../common/logger.mjs';
 import { detectEnvironment } from '../common/environment.mjs';
+import { writeResultEnvelope } from '../common/envelope.mjs';
+import { getIterations } from '../config/benchmark.config.mjs';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const TERMINAL_IMAGE = 'sandbox-dev-env:latest';
 const BENCHMARK_RUN_ID = `nexus-bench-${Date.now()}-${Math.floor(Math.random() * 1000000)}`;
-
-// Intercept docker.createContainer to tag EVERY container in this benchmark run with a unique label
 const trackedContainerIds: string[] = [];
-const originalDockerCreateContainer = docker.createContainer.bind(docker);
-docker.createContainer = async function (opts: any) {
-  opts.Labels = {
-    ...(opts.Labels || {}),
-    'nexus.benchmark.run': BENCHMARK_RUN_ID
-  };
-  const container = await originalDockerCreateContainer(opts);
-  trackedContainerIds.push(container.id);
-  return container;
-};
+
+// Lazily initialized inside run() after env overrides are locked
+let warmPoolManager: any;
+let docker: any;
+let WORKSPACE_DATA_DIR: string;
 
 function getFreePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -96,6 +95,29 @@ async function waitForReplenishmentComplete(manager: any, timeoutMs = 15000) {
 
 async function run() {
   BenchmarkLogger.header('Benchmark 7: Docker Container Pool (Production Lifecycle Audit)');
+  const { featureFlags } = await import('../../backend/src/config/featureFlags.js');
+  Assertions.assert(
+    featureFlags.enableWarmPool && featureFlags.enableDockerCgroups,
+    'bench-container-pool requires ENABLE_WARM_POOL=true and ENABLE_DOCKER_CGROUPS=true (DEMO_LIGHT=false)'
+  );
+  const poolModule = await import('../../backend/src/sandbox/pool.js');
+  warmPoolManager = poolModule.warmPoolManager;
+  docker = poolModule.docker;
+  WORKSPACE_DATA_DIR = poolModule.WORKSPACE_DATA_DIR;
+
+  // Intercept docker.createContainer to tag EVERY container in this benchmark run with a unique label
+  const originalDockerCreateContainer = docker.createContainer.bind(docker);
+  docker.createContainer = async function (opts: any) {
+    opts.Labels = {
+      ...(opts.Labels || {}),
+      'nexus.benchmark.run': BENCHMARK_RUN_ID
+    };
+    const container = await originalDockerCreateContainer(opts);
+    trackedContainerIds.push(container.id);
+    return container;
+  };
+
+  const trialCount = getIterations('dockerPool');
   const env = await detectEnvironment();
 
   if (!env.services.docker.available) {
@@ -118,7 +140,7 @@ async function run() {
     BenchmarkLogger.section('1. Cold Container Provisioning (5 Trials, Equivalent Production Config)');
     const coldSamples: number[] = [];
 
-    for (let trial = 0; trial < 5; trial++) {
+    for (let trial = 0; trial < trialCount; trial++) {
       const t0 = performance.now();
       const container = await createEquivalentProductionContainer(`bench-cold-${trial}`);
       trackedContainerIds.push(container.id);
@@ -135,7 +157,7 @@ async function run() {
       samplesMs: coldSamples,
       stats: coldStats
     };
-    console.log(`  Cold Provisioning (n=5): Median ${coldStats.median.toFixed(2)} ms | Mean ${coldStats.mean.toFixed(2)} ms | p95 ${coldStats.p95.toFixed(2)} ms`);
+    console.log(`  Cold Provisioning (n=${trialCount}): Median ${coldStats.median.toFixed(2)} ms | Mean ${coldStats.mean.toFixed(2)} ms | IQR ${coldStats.iqr.toFixed(2)} ms | p95 ${coldStats.p95.toFixed(2)} ms`);
 
     // =========================================================================
     // 2. WARM ALLOCATION: Measure 5 repeated warm checkouts with state verification
@@ -149,7 +171,7 @@ async function run() {
     const warmCheckoutSamples: number[] = [];
     const checkedOutWarmContainers: any[] = [];
 
-    for (let trial = 0; trial < 5; trial++) {
+    for (let trial = 0; trial < trialCount; trial++) {
       // Ensure pool has at least 1 warm container
       await waitForReplenishmentComplete(warmPoolManager);
       if ((warmPoolManager as any).terminalPool.length === 0) {
@@ -183,7 +205,7 @@ async function run() {
       stats: warmStats,
       verifiedPrewarmed: true
     };
-    console.log(`  Warm Checkout Summary (n=5): Median ${warmStats.median.toFixed(4)} ms | Mean ${warmStats.mean.toFixed(4)} ms | Min ${warmStats.min.toFixed(4)} ms | Max ${warmStats.max.toFixed(4)} ms`);
+    console.log(`  Warm Checkout Summary (n=${trialCount}): Median ${warmStats.median.toFixed(4)} ms | Mean ${warmStats.mean.toFixed(4)} ms | IQR ${warmStats.iqr.toFixed(4)} ms | p95 ${warmStats.p95.toFixed(4)} ms`);
 
     // =========================================================================
     // 3. POOL EXHAUSTION & FALLBACK: 5 Repeated On-Demand Trials with Pool Drain
@@ -192,7 +214,7 @@ async function run() {
 
     const fallbackSamples: number[] = [];
 
-    for (let trial = 0; trial < 5; trial++) {
+    for (let trial = 0; trial < trialCount; trial++) {
       // 1. Wait for any in-flight background replenishment to complete
       await waitForReplenishmentComplete(warmPoolManager);
 
@@ -232,7 +254,7 @@ async function run() {
       stats: fallbackStats,
       verifiedEmptyPoolBeforeEachPop: true
     };
-    console.log(`  On-Demand Fallback Summary (n=5): Median ${fallbackStats.median.toFixed(2)} ms | Mean ${fallbackStats.mean.toFixed(2)} ms | Min ${fallbackStats.min.toFixed(2)} ms | Max ${fallbackStats.max.toFixed(2)} ms`);
+    console.log(`  On-Demand Fallback Summary (n=${trialCount}): Median ${fallbackStats.median.toFixed(2)} ms | Mean ${fallbackStats.mean.toFixed(2)} ms | IQR ${fallbackStats.iqr.toFixed(2)} ms | p95 ${fallbackStats.p95.toFixed(2)} ms`);
 
     // =========================================================================
     // 4. COMPARISON ANALYSIS (Statistically Defensible)
@@ -251,8 +273,8 @@ async function run() {
       onDemandMatchesColdProvisioning: onDemandVsColdDiffPct < 30
     };
 
-    console.log(`  • Cold Provisioning (n=5):  ${coldStats.median.toFixed(2)} ms median`);
-    console.log(`  • On-Demand Fallback (n=5): ${fallbackStats.median.toFixed(2)} ms median`);
+    console.log(`  • Cold Provisioning (n=${trialCount}):  ${coldStats.median.toFixed(2)} ms median`);
+    console.log(`  • On-Demand Fallback (n=${trialCount}): ${fallbackStats.median.toFixed(2)} ms median`);
     console.log(`  • Warm Checkout (n=5):      ${warmStats.median.toFixed(4)} ms median`);
     console.log(`  • Measured Speedup: Warm checkout is ${warmVsColdRatio}x faster than cold provisioning (${warmVsColdReductionPct}% latency eliminated).`);
     console.log(`  • Degradation finding: When pool is depleted, allocation falls back to ~${fallbackStats.median.toFixed(0)} ms on-demand container boot without throwing or deadlocking.`);
@@ -317,29 +339,24 @@ async function run() {
     };
   }
 
-  // Save raw results
-  const outputData = {
-    benchmark: 'Docker Container Pool Lifecycle & Exhaustion Audit',
-    timestamp: new Date().toISOString(),
-    benchmarkRunId: BENCHMARK_RUN_ID,
-    evidenceTiers: {
-      warmCheckout: 'Tier A (Production Component Integration: warmPoolManager.popTerminalContainer())',
-      coldProvisioning: 'Tier B (Equivalent Infrastructure Baseline: Docker container with equivalent production cgroup/volume configuration)',
-      onDemandFallback: 'Tier A (Production Component Integration under Pool Depletion)'
-    },
-    sampleCaveat: 'n=5 observations per condition. Tail percentiles (p95/p99) reflect max observation in small sample size.',
-    environment: {
-      platform: env.os.platform,
-      arch: env.os.arch,
-      nodeVersion: env.runtime.nodeVersion,
-      dockerVersion: env.services.docker.version,
-      dockerSocket: env.services.docker.socket
-    },
-    results
-  };
+  const warnings = trialCount <= 20
+    ? [`n=${trialCount} observations per condition. Tail percentiles (p95/p99) reflect max observation in small sample size.`]
+    : [];
 
-  const resultsPath = path.resolve(__dirname, '../results/raw/container-pool-production.json');
-  fs.writeFileSync(resultsPath, JSON.stringify(outputData, null, 2));
+  const resultsPath = writeResultEnvelope('container-pool-production.json', {
+    benchmark: 'Docker Container Pool Lifecycle & Exhaustion Audit',
+    tier: 'Tier A (Warm/Fallback) / Tier B (Cold Baseline)',
+    environment: env,
+    config: {
+      trials: trialCount,
+      benchmarkRunId: BENCHMARK_RUN_ID,
+      image: TERMINAL_IMAGE,
+      enableWarmPool: true,
+      enableDockerCgroups: true
+    },
+    results,
+    warnings
+  });
   BenchmarkLogger.success(`Results written to ${resultsPath}`);
 }
 

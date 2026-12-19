@@ -18,6 +18,8 @@ import { Statistics } from '../common/statistics.mjs';
 import { Assertions } from '../common/assertions.mjs';
 import { BenchmarkLogger } from '../common/logger.mjs';
 import { detectEnvironment } from '../common/environment.mjs';
+import { writeResultEnvelope } from '../common/envelope.mjs';
+import { benchmarkConfig, getIterations } from '../config/benchmark.config.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -319,35 +321,38 @@ async function run() {
     const reduction8Pct = Number(((1 - (binary8Bytes / jsonBytes)) * 100).toFixed(2));
     const reduction12Pct = Number(((1 - (binary12Bytes / jsonBytes)) * 100).toFixed(2));
 
+    const codecIters = getIterations('codec');
+    const codecWarmup = Math.min(benchmarkConfig.warmupIterations.codec, codecIters);
+
     // Measure 8-byte encoding
     const binary8EncodeStats = Statistics.measureSync(() => {
       encodeCursorBatch(cursors8);
-    }, 10000, 1000);
+    }, codecIters, codecWarmup);
 
     // Measure 12-byte encoding
     const binary12EncodeStats = Statistics.measureSync(() => {
       encodeCursorBatch12(cursors12);
-    }, 10000, 1000);
+    }, codecIters, codecWarmup);
 
     // Measure JSON stringify
     const jsonEncodeStats = Statistics.measureSync(() => {
       JSON.stringify(jsonEquivalent);
-    }, 10000, 1000);
+    }, codecIters, codecWarmup);
 
     // Measure 8-byte decoding
     const binary8DecodeStats = Statistics.measureSync(() => {
       decodeCursorBatch(binary8Buffer);
-    }, 10000, 1000);
+    }, codecIters, codecWarmup);
 
     // Measure 12-byte decoding
     const binary12DecodeStats = Statistics.measureSync(() => {
       decodeCursorBatch12(binary12Buffer);
-    }, 10000, 1000);
+    }, codecIters, codecWarmup);
 
     // Measure JSON parse
     const jsonDecodeStats = Statistics.measureSync(() => {
       JSON.parse(jsonString);
-    }, 10000, 1000);
+    }, codecIters, codecWarmup);
 
     const encodeSpeedup8 = Number((binary8EncodeStats.opsPerSec / jsonEncodeStats.opsPerSec).toFixed(2));
     const decodeSpeedup8 = Number((binary8DecodeStats.opsPerSec / jsonDecodeStats.opsPerSec).toFixed(2));
@@ -383,35 +388,34 @@ async function run() {
     console.log(`  Decode:  8-Byte ${binary8DecodeStats.opsPerSec.toLocaleString()} ops/s (${decodeSpeedup8}x) | 12-Byte ${binary12DecodeStats.opsPerSec.toLocaleString()} ops/s (${decodeSpeedup12}x) | JSON ${jsonDecodeStats.opsPerSec.toLocaleString()} ops/s`);
   }
 
-  // Save results
-  const outputData = {
-    benchmark: 'Binary Cursor Codec (Experimental 8-Byte vs Prospective 12-Byte vs JSON)',
-    timestamp: new Date().toISOString(),
+  const resultsPath = writeResultEnvelope('cursor-codec-production.json', {
+    benchmark: 'Binary Cursor Codec (Experimental)',
+    tier: 'Tier D (Experimental Prototype Microbenchmark - Non-Production)',
     environment: env,
-    evidenceTier: 'Tier D (Experimental Prototype Microbenchmark - Non-Production)',
-    productionSource: 'backend/src/services/cursorCodec.service.ts',
-    statusNote: 'EXPERIMENTAL PROTOTYPE: The 8-byte bit-packed codec in backend/src/services/cursorCodec.service.ts uses a 16-bit user hash subject to birthday-paradox collisions at scale (>100 users = 7.28%). It is retained strictly as an algorithmic prototype microbenchmark and is NOT integrated into the live WebSocket collaboration channel. Two prospective migration designs are evaluated: 1) RoomIdentityTable (room-scoped uint16 slot table with 0.00% collisions by construction), and 2) a 12-byte binary format accepting uint32 user identifiers (which expands capacity to 4.29B users but requires an external numeric ID allocator to assign unique 32-bit integers to string UUIDs).',
-    correctness: {
-      roundTrip8BytePassed: true,
-      boundaryClamping8BytePassed: true,
-      corruptedBufferSafety8BytePassed: true,
-      roomIdentityTablePassed: true,
-      roundTrip12BytePassed: true,
-      boundaryClamping12BytePassed: true,
-      corruptedBufferSafety12BytePassed: true,
-      hashSpaceCollisionAnalysis: roomCollisions
+    config: {
+      iterations: getIterations('codec'),
+      warmup: Math.min(benchmarkConfig.warmupIterations.codec, getIterations('codec')),
+      productionSource: 'backend/src/services/cursorCodec.service.ts'
     },
-    results: resultsByTier
-  };
+    results: {
+      correctness: {
+        roundTrip8BytePassed: true,
+        boundaryClamping8BytePassed: true,
+        corruptedBufferSafety8BytePassed: true,
+        roomIdentityTablePassed: true,
+        roundTrip12BytePassed: true,
+        boundaryClamping12BytePassed: true,
+        corruptedBufferSafety12BytePassed: true,
+        hashSpaceCollisionAnalysis: roomCollisions
+      },
+      tiers: resultsByTier
+    },
+    warnings: [
+      'EXPERIMENTAL PROTOTYPE: 8-byte codec uses a 16-bit user hash (7.28% collision risk at 100 users) and is not wired into the live WebSocket collaboration channel.'
+    ]
+  });
 
-  const resultsDir = path.resolve(__dirname, '..', 'results', 'raw');
-  fs.mkdirSync(resultsDir, { recursive: true });
-  fs.writeFileSync(
-    path.join(resultsDir, 'cursor-codec-production.json'),
-    JSON.stringify(outputData, null, 2)
-  );
-
-  BenchmarkLogger.success(`Results written to ${path.join(resultsDir, 'cursor-codec-production.json')}`);
+  BenchmarkLogger.success(`Results written to ${resultsPath}`);
 }
 
 run().catch(err => {

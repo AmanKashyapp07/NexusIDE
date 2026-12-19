@@ -25,9 +25,11 @@ import { Statistics } from '../common/statistics.mjs';
 import { Assertions } from '../common/assertions.mjs';
 import { BenchmarkLogger } from '../common/logger.mjs';
 import { detectEnvironment } from '../common/environment.mjs';
+import { writeResultEnvelope } from '../common/envelope.mjs';
+import { benchmarkConfig, getIterations } from '../config/benchmark.config.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const WS_PORT = 49153;
+const WS_PORT = benchmarkConfig.ports.yjsWsBenchmark;
 
 async function run() {
   BenchmarkLogger.header('Benchmark 6: Real-Time Yjs CRDT Collaboration (Production WSSharedDoc)');
@@ -251,7 +253,7 @@ async function run() {
   const replicaText = replicaDoc.getText('content');
 
   const propagationSamples: number[] = [];
-  const testIterations = 100;
+  const testIterations = getIterations('yjsDistributed');
 
   // Wire origin update listener to publish across Redis Pub/Sub
   originDoc.on('update', async (update: Uint8Array) => {
@@ -348,33 +350,26 @@ async function run() {
     console.log(`  ${delPct}% Deleted: ${stateBytes} B (with tombstones) vs ${freshStateBytes} B (fresh doc) -> +${inflationPct}% state vector inflation`);
   }
 
-  // Save results
-  const outputData = {
-    benchmark: 'Yjs CRDT Real-Time Collaboration',
-    timestamp: new Date().toISOString(),
+  const resultsPath = writeResultEnvelope('yjs-crdt-production.json', {
+    benchmark: 'Real-Time Yjs CRDT Collaboration (Production WSSharedDoc)',
+    tier: 'Tier B (WSSharedDoc WS / Single-Host Redis Pub/Sub) / Tier D (In-Memory Microbenchmarks)',
     environment: env,
-    evidenceTiers: {
-      level1_libraryMicrobenchmark: 'Tier D (In-Memory Microbenchmark: Y.Doc insert/delete operations in RAM)',
-      level2_productionWsSharedDoc: 'Tier B (Component Test Harness: Real WebSocket clients connected to production WSSharedDoc class)',
-      level3_redisPubSubMesh: 'Tier B (Single-Host Distributed Harness: Redis Pub/Sub propagation and state vector convergence across Y.Doc instances)',
-      level4_tombstoneInflation: 'Tier D (In-Memory CRDT Engine Microbenchmark: Tombstone byte overhead with gc: false)'
+    config: {
+      wsPort: WS_PORT,
+      yjsLocalIterations: getIterations('yjsLocal'),
+      yjsDistributedIterations: getIterations('yjsDistributed'),
+      productionSources: [
+        'backend/src/services/yjsSyncEngine.service.ts',
+        'backend/src/services/redisAdapter.service.ts'
+      ]
     },
-    productionSources: [
-      'backend/src/services/yjsSyncEngine.service.ts',
-      'backend/src/services/redisAdapter.service.ts'
-    ],
-    scopeQualification: 'Measures production WSSharedDoc synchronization concurrency over real WebSockets and Redis Pub/Sub update replication between document instances in a single-host environment. Full multi-instance production clustering with HTTP upgrade auth was not evaluated.',
-    results
-  };
+    results,
+    warnings: [
+      'Single-host evaluation; full multi-instance production clustering with HTTP upgrade auth was not evaluated.'
+    ]
+  });
 
-  const resultsDir = path.resolve(__dirname, '..', 'results', 'raw');
-  fs.mkdirSync(resultsDir, { recursive: true });
-  fs.writeFileSync(
-    path.join(resultsDir, 'yjs-crdt-production.json'),
-    JSON.stringify(outputData, null, 2)
-  );
-
-  BenchmarkLogger.success(`Results written to ${path.join(resultsDir, 'yjs-crdt-production.json')}`);
+  BenchmarkLogger.success(`Results written to ${resultsPath}`);
   process.exit(0);
 }
 

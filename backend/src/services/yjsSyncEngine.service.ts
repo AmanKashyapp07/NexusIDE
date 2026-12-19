@@ -20,6 +20,7 @@ import { publishYjsUpdate, publishYjsAwareness } from './redisAdapter.service.js
 import { withDistributedLock } from './distributedLock.service.js';
 import { AdaptivePersistenceDebouncer } from './adaptiveDebouncer.service.js';
 import { crdtWriteBehindService } from './crdtWriteBehind.service.js';
+import { featureFlags } from '../config/featureFlags.js';
 import type { AuthorInfo } from '../types/cache.types.js';
 
 // =============================================================================
@@ -279,11 +280,13 @@ export class WSSharedDoc extends Y.Doc {
          
          syncFileToTerminal(this.workspaceId, this.fileId, content).catch(() => {});
 
-         try {
-            const { compactFileCrdtDeltas } = await import('./crdtCompactor.service.js');
-            await compactFileCrdtDeltas(this.fileId);
-         } catch {
-            // Silently handle compaction fallback
+         if (featureFlags.enableMerkleCompaction) {
+            try {
+               const { compactFileCrdtDeltas } = await import('./crdtCompactor.service.js');
+               await compactFileCrdtDeltas(this.fileId);
+            } catch {
+               // Silently handle compaction fallback
+            }
          }
       } catch (err: unknown) {
          const msg = err instanceof Error ? err.message : String(err);
