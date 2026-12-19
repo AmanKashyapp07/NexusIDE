@@ -4,7 +4,7 @@ import { API_URL, loginUser, extractWorkspaceId, waitForBootComplete, getLatency
 test.describe('E2E Deployed Infrastructure - Phase 2: REST API Latency Distribution (p50/p95/p99) SLA', () => {
   test.describe.configure({ mode: 'serial' });
 
-  test('1. REST API Response Time Distribution under Concurrent Load', async ({ page, request }) => {
+  test('1. Sequential REST API Response Time Distribution (n=25)', async ({ page, request }) => {
     const timestamp = Date.now();
     const token = await loginUser(page, request, `API_Perf_${timestamp}`);
 
@@ -24,7 +24,7 @@ test.describe('E2E Deployed Infrastructure - Phase 2: REST API Latency Distribut
       });
     }
 
-    const sampleCount = 20;
+    const sampleCount = 25;
     const latenciesMs: number[] = [];
 
     // Issue REST API requests to measure latency distribution

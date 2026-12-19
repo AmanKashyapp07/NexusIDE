@@ -1312,6 +1312,7 @@ test.describe('Terminal Advanced File System Edge Cases', () => {
   });
 });
 test.describe('LSP - Language Intelligence', () => {
+  test.skip(process.env.VITE_ENABLE_CONTAINER_LSP !== 'true', 'LSP disabled in DEMO_LIGHT mode');
   test('1. LSP badge shows connecting then ready for a TypeScript file', async ({ page }) => {
     const ts = Date.now();
     await loginUser(page, `LspTs_${ts}`);

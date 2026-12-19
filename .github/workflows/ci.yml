@@ -1,0 +1,153 @@
+name: NexusIDE CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  typecheck-and-unit:
+    name: Typecheck, Unit & Frontend Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+
+      - name: Install backend & frontend dependencies
+        run: |
+          npm --prefix backend ci
+          npm --prefix frontend ci
+
+      - name: Typecheck backend & frontend
+        run: npm run typecheck
+
+      - name: Run backend unit tests
+        run: npm run test:unit
+
+      - name: Run frontend unit/component tests
+        run: npm run test:frontend
+
+      - name: Build frontend production bundle
+        run: npm --prefix frontend run build
+
+  integration:
+    name: Backend Integration (PostgreSQL + Redis)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_DB: sandbox
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d sandbox"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=5
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=5
+
+    env:
+      DATABASE_URL: postgresql://postgres@localhost:5432/sandbox
+      REDIS_HOST: localhost
+      REDIS_PORT: "6379"
+      JWT_SECRET: ci_test_jwt_secret
+      REQUIRE_INFRA: "true"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install backend dependencies
+        run: npm --prefix backend ci
+
+      - name: Apply PostgreSQL schema
+        run: |
+          sudo apt-get update && sudo apt-get install -y postgresql-client
+          psql "$DATABASE_URL" -f database/schema.sql
+
+      - name: Run integration suite
+        run: npm run test:integration
+
+  e2e-smoke:
+    name: Playwright E2E Smoke
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    needs: [typecheck-and-unit, integration]
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_DB: sandbox
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+    env:
+      DATABASE_URL: postgresql://postgres@localhost:5432/sandbox
+      REDIS_HOST: localhost
+      REDIS_PORT: "6379"
+      JWT_SECRET: ci_e2e_jwt_secret
+      DEMO_LIGHT: "true"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies & Playwright Chromium
+        run: |
+          npm --prefix backend ci
+          npm --prefix frontend ci
+          npm --prefix testing ci
+          npx --prefix testing playwright install chromium --with-deps
+
+      - name: Apply PostgreSQL schema
+        run: |
+          sudo apt-get update && sudo apt-get install -y postgresql-client
+          psql "$DATABASE_URL" -f database/schema.sql
+
+      - name: Start servers and run E2E smoke tests
+        run: |
+          (cd backend && npm run start) &
+          (cd frontend && npm run dev -- --port 5173) &
+          npx wait-on http://localhost:4000/api/auth/me http://localhost:5173/ide -t 30000 || sleep 5
+          npm run test:e2e:smoke
+
+      - name: Upload Playwright artifacts on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-smoke-artifacts
+          path: testing/test-results/
+          retention-days: 7

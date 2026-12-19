@@ -10,9 +10,11 @@ import { TerminalStreamBuffer } from '../../backend/src/terminal/terminalStreamB
 import { Assertions } from '../common/assertions.mjs';
 import { BenchmarkLogger } from '../common/logger.mjs';
 import { detectEnvironment } from '../common/environment.mjs';
+import { writeResultEnvelope } from '../common/envelope.mjs';
+import { benchmarkConfig } from '../config/benchmark.config.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const WS_PORT = 49152;
+const WS_PORT = benchmarkConfig.ports.terminalWsBenchmark;
 
 function setupRealWsPair(): Promise<{ wss: WebSocketServer; serverWs: WebSocket; clientWs: WebSocket }> {
   return new Promise((resolve, reject) => {
@@ -281,24 +283,18 @@ async function run() {
   await closeWsPair(wss, serverWs, clientWs);
   BenchmarkLogger.success('WebSocket server closed cleanly');
 
-  // Save results
-  const outputData = {
+  const resultsPath = writeResultEnvelope('terminal-buffer-production.json', {
     benchmark: 'Terminal PTY Stream Buffer',
-    timestamp: new Date().toISOString(),
+    tier: 'Tier A (Live WebSocket TCP Transport) / Tier C (Emulated Backpressure)',
     environment: env,
-    evidenceTier: 'Tier A (Live WebSocket TCP Transport + Production TerminalStreamBuffer)',
-    productionSource: 'backend/src/terminal/terminalStreamBuffer.ts',
+    config: {
+      wsPort: WS_PORT,
+      productionSource: 'backend/src/terminal/terminalStreamBuffer.ts'
+    },
     results
-  };
+  });
 
-  const resultsDir = path.resolve(__dirname, '..', 'results', 'raw');
-  fs.mkdirSync(resultsDir, { recursive: true });
-  fs.writeFileSync(
-    path.join(resultsDir, 'terminal-buffer-production.json'),
-    JSON.stringify(outputData, null, 2)
-  );
-
-  BenchmarkLogger.success(`Results written to ${path.join(resultsDir, 'terminal-buffer-production.json')}`);
+  BenchmarkLogger.success(`Results written to ${resultsPath}`);
   process.exit(0);
 }
 

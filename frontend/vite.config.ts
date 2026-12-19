@@ -86,6 +86,6 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: [path.resolve(__dirname, '../testing/setup.ts')],
     include: ['../testing/frontend/*.test.{ts,tsx}', '../testing/*.test.{ts,tsx}'],
-    exclude: ['**/node_modules/**', 'node_modules/**', 'dist/**', '../testing/services/**', '../testing/db/**', '../testing/integration/**'],
+    exclude: ['**/node_modules/**', 'node_modules/**', 'dist/**', '../testing/_quarantine/**', '../testing/services/**', '../testing/db/**', '../testing/integration/**'],
   },
 });

@@ -23,6 +23,8 @@ import { CleanupManager } from '../common/cleanup.mjs';
 import { Assertions } from '../common/assertions.mjs';
 import { BenchmarkLogger } from '../common/logger.mjs';
 import { detectEnvironment } from '../common/environment.mjs';
+import { writeResultEnvelope } from '../common/envelope.mjs';
+import { benchmarkConfig, getIterations } from '../config/benchmark.config.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -68,18 +70,19 @@ async function run() {
     BenchmarkLogger.success(`Isolated test file created in PostgreSQL: ${testFileId}`);
 
     // Pre-cleanup Redis
-    await CleanupManager.cleanupRedis('bench:v2:*');
+    await CleanupManager.cleanupRedis(`${benchmarkConfig.namespaces.redisBenchmarkKeyPrefix}*`);
     await CleanupManager.cleanupRedis('crdt:buffer:bench-*');
     await redis.srem('crdt:dirty_files', testFileId);
 
     // =========================================================================
     // 1. SINGLE UPDATE INGESTION (bufferCrdtUpdate)
     // =========================================================================
-    BenchmarkLogger.section('1. bufferCrdtUpdate Ingestion (1,000 iterations)');
+    const redisIters = getIterations('redis');
+    BenchmarkLogger.section(`1. bufferCrdtUpdate Ingestion (${redisIters} iterations)`);
     const sampleUpdate = Buffer.from('crdt-binary-keystroke-delta-sample');
 
     const singleIngestionSamples = [];
-    for (let i = 0; i < 1000; i++) {
+    for (let i = 0; i < redisIters; i++) {
       const t0 = performance.now();
       await crdtWriteBehindService.bufferCrdtUpdate(testFileId, sampleUpdate);
       singleIngestionSamples.push(performance.now() - t0);
@@ -90,7 +93,7 @@ async function run() {
 
     // Verify buffer depth in Redis
     const queueDepth = await crdtWriteBehindService.getPendingBufferSize(testFileId);
-    Assertions.assertEqual(queueDepth, 1000, `Queue depth should be 1000, got ${queueDepth}`);
+    Assertions.assertEqual(queueDepth, redisIters, `Queue depth should be ${redisIters}, got ${queueDepth}`);
     BenchmarkLogger.success(`Queue depth verified in Redis RAM: ${queueDepth} buffered updates`);
 
     // =========================================================================
@@ -280,27 +283,22 @@ async function run() {
     BenchmarkLogger.success('Cleaned up Redis keys and PostgreSQL benchmark rows cleanly.');
   }
 
-  // Save results
-  const outputData = {
+  const resultsPath = writeResultEnvelope('redis-writebehind-production.json', {
     benchmark: 'Redis Write-Behind Buffer & Flush Lifecycle',
-    timestamp: new Date().toISOString(),
+    tier: 'Tier A (Live Redis + Live PostgreSQL + Production Service)',
     environment: env,
-    evidenceTier: 'Tier A (Live Redis 8.8 + Live PostgreSQL 14 + Production Service)',
-    productionSources: [
-      'backend/src/services/crdtWriteBehind.service.ts',
-      'backend/src/utils/redisCache.ts'
-    ],
+    config: {
+      iterations: getIterations('redis'),
+      redisKeyPrefix: benchmarkConfig.namespaces.redisBenchmarkKeyPrefix,
+      productionSources: [
+        'backend/src/services/crdtWriteBehind.service.ts',
+        'backend/src/utils/redisCache.ts'
+      ]
+    },
     results
-  };
+  });
 
-  const resultsDir = path.resolve(__dirname, '..', 'results', 'raw');
-  fs.mkdirSync(resultsDir, { recursive: true });
-  fs.writeFileSync(
-    path.join(resultsDir, 'redis-writebehind-production.json'),
-    JSON.stringify(outputData, null, 2)
-  );
-
-  BenchmarkLogger.success(`Results written to ${path.join(resultsDir, 'redis-writebehind-production.json')}`);
+  BenchmarkLogger.success(`Results written to ${resultsPath}`);
   process.exit(0);
 }
 

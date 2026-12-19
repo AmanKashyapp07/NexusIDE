@@ -21,6 +21,21 @@ export default defineConfig({
   },
   projects: [
     {
+      name: 'smoke',
+      testMatch: /(interview-demo|file-rename|timelapse)\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'] },
+    },
+    {
+      name: 'functional',
+      testMatch: /(interview-demo|file-rename|timelapse|live-preview|collaboration|terminal-lsp|e2e-security-penetration)\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'] },
+    },
+    {
+      name: 'perf',
+      testMatch: /e2e-(?!security-penetration).*\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'] },
+    },
+    {
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
     },

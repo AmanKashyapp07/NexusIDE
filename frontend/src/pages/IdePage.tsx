@@ -26,6 +26,11 @@ import { createSnapshot as apiCreateSnapshot } from '../api/snapshots';
 import { fetchFileHistory, fetchFileConflicts } from '../api/history';
 import { WorkspaceProvider } from '../context/WorkspaceContext';
 import { ConnectionProvider } from '../context/ConnectionContext';
+import {
+  ENABLE_WEB_PREVIEW,
+  ENABLE_CONFLICT_RESOLVER,
+  ENABLE_TIMELAPSE,
+} from '../config/featureFlags';
 
 
 type UserRole = 'admin' | 'editor' | 'viewer';
@@ -53,11 +58,6 @@ const getFileColor = (name: string) => {
   if (lower.endsWith('.md')) return 'text-emerald-400';
   return 'text-zinc-500';
 };
-
-// Demo Feature Flags: kept in codebase, disabled for smooth interview presentation
-const ENABLE_WEB_PREVIEW = false;
-const ENABLE_CONFLICT_RESOLVER = false;
-const ENABLE_TIMELAPSE = false;
 
 function IdePage() {
   const [user, setUser] = useState<User | null>(null);
@@ -309,6 +309,7 @@ function IdePage() {
   useEffect(() => {
     if (presenceSocketRef.current && activeFileId) {
       presenceSocketRef.current.emit('active-file-change', { activeFileId });
+      if (!ENABLE_CONFLICT_RESOLVER) return;
       const checkConflicts = async () => {
         if (!urlWorkspaceId) return;
         try {

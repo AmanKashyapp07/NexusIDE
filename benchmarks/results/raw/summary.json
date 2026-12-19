@@ -1,0 +1,125 @@
+{
+  "benchmark": "NexusIDE Benchmark Suite Summary",
+  "tier": "Multi-Tier (A/B/C/D)",
+  "timestamp": "2026-12-19T13:01:24.497Z",
+  "gitSha": "86ba720",
+  "mode": "full",
+  "environment": {
+    "timestamp": "2026-12-19T13:00:54.771Z",
+    "os": {
+      "platform": "darwin",
+      "release": "27.2.0",
+      "arch": "arm64",
+      "cpus": 10,
+      "cpuModel": "Apple M4",
+      "totalMemoryGb": 16,
+      "freeMemoryGb": 0.1
+    },
+    "runtime": {
+      "node": "v20.20.0",
+      "v8": "11.3.244.8-node.33",
+      "uv": "1.46.0"
+    },
+    "services": {
+      "docker": {
+        "available": true,
+        "version": "29.9.3",
+        "socket": "/Users/amankashyap/.docker/run/docker.sock",
+        "containers": 1,
+        "images": 1
+      },
+      "redis": {
+        "available": true,
+        "version": "8.8.0",
+        "host": "127.0.0.1",
+        "port": 6379
+      },
+      "postgres": {
+        "available": true,
+        "version": "PostgreSQL 14.20 (Homebrew) on aarch64-apple-darwin25.1.0, compiled by Apple clang version 17.0.0 (clang-1700.4.4.1), 64-bit",
+        "database": "sandbox"
+      }
+    }
+  },
+  "config": {
+    "mode": "full",
+    "suites": [
+      "cursor-codec",
+      "merkle-dag",
+      "terminal-buffer",
+      "redis-writebehind",
+      "postgres-persistence",
+      "yjs-crdt",
+      "container-pool"
+    ]
+  },
+  "results": [
+    {
+      "name": "cursor-codec",
+      "status": "PASS",
+      "exitCode": 0,
+      "durationMs": 2871,
+      "tier": "Tier D (Experimental Prototype Microbenchmark - Non-Production)",
+      "warnings": [
+        "EXPERIMENTAL PROTOTYPE: 8-byte codec uses a 16-bit user hash (7.28% collision risk at 100 users) and is not wired into the live WebSocket collaboration channel."
+      ]
+    },
+    {
+      "name": "merkle-dag",
+      "status": "PASS",
+      "exitCode": 0,
+      "durationMs": 1458,
+      "tier": "Tier B (Production Implementation Algorithm Benchmark)",
+      "warnings": []
+    },
+    {
+      "name": "terminal-buffer",
+      "status": "PASS",
+      "exitCode": 0,
+      "durationMs": 327,
+      "tier": "Tier A (Live WebSocket TCP Transport) / Tier C (Emulated Backpressure)",
+      "warnings": []
+    },
+    {
+      "name": "redis-writebehind",
+      "status": "PASS",
+      "exitCode": 0,
+      "durationMs": 475,
+      "tier": "Tier A (Live Redis + Live PostgreSQL + Production Service)",
+      "warnings": []
+    },
+    {
+      "name": "postgres-persistence",
+      "status": "PASS",
+      "exitCode": 0,
+      "durationMs": 490,
+      "tier": "Tier B (PostgreSQL Infrastructure Benchmark: Direct SQL with Dedicated Pool)",
+      "warnings": [
+        "Evaluates raw DB engine capability with dedicated pool; application write coalescing is benchmarked in bench-redis-writebehind.ts."
+      ]
+    },
+    {
+      "name": "yjs-crdt",
+      "status": "PASS",
+      "exitCode": 0,
+      "durationMs": 826,
+      "tier": "Tier B (WSSharedDoc WS / Single-Host Redis Pub/Sub) / Tier D (In-Memory Microbenchmarks)",
+      "warnings": [
+        "Single-host evaluation; full multi-instance production clustering with HTTP upgrade auth was not evaluated."
+      ]
+    },
+    {
+      "name": "container-pool",
+      "status": "PASS",
+      "exitCode": 0,
+      "durationMs": 23242,
+      "tier": "Tier A (Warm/Fallback) / Tier B (Cold Baseline)",
+      "warnings": []
+    }
+  ],
+  "warnings": [
+    "cursor-codec: EXPERIMENTAL PROTOTYPE: 8-byte codec uses a 16-bit user hash (7.28% collision risk at 100 users) and is not wired into the live WebSocket collaboration channel.",
+    "postgres-persistence: Evaluates raw DB engine capability with dedicated pool; application write coalescing is benchmarked in bench-redis-writebehind.ts.",
+    "yjs-crdt: Single-host evaluation; full multi-instance production clustering with HTTP upgrade auth was not evaluated."
+  ]
+}

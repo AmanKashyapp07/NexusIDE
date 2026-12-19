@@ -32,6 +32,7 @@ import { initializeRedisCollaborationMesh } from './services/redisAdapter.servic
 import { crdtWriteBehindService } from './services/crdtWriteBehind.service.js';
 import { cleanupCronService } from './services/cleanupCron.service.js';
 import { eventLoopMonitorService } from './services/eventLoopMonitor.service.js';
+import { featureFlags } from './config/featureFlags.js';
 
 // =============================================================================
 // EXPRESS APPLICATION INITIALIZATION & MIDDLEWARE SETUP
@@ -131,24 +132,28 @@ io.on('connection', (socket) => {
 // WHY: Async pre-warming container pools during server boot eliminates cold-start latency for the first user workspace allocation.
 // INTERVIEW NOTES: Non-blocking boot cycle guarantees fast server readiness; pool initialization occurs in background promises.
 const PORT = process.env.PORT || 4000;
-const isProd = process.env.NODE_ENV === 'production';
 
 if (process.env.NODE_ENV !== 'test') {
    server.listen(PORT, () => {
-      log('🚀 BOOT', `Server listening on port ${PORT}`);
+      log('🚀 BOOT', `Server listening on port ${PORT} (DEMO_LIGHT=${featureFlags.isDemoLight})`);
 
-      // Observability & cluster workers (enabled on production; bypassed on localhost)
-      if (isProd || process.env.ENABLE_METRICS === 'true') {
+      // Observability & cluster workers (disabled in DEMO_LIGHT unless explicitly enabled)
+      if (featureFlags.enableMetrics) {
          eventLoopMonitorService.start(5000);
       }
 
       initializeRedisCollaborationMesh();
 
-      if (isProd || process.env.ENABLE_WRITE_BEHIND === 'true') {
+      if (featureFlags.enableWriteBehind) {
          crdtWriteBehindService.startWriteBehindWorker(1000);
       }
 
-      warmPoolManager.initializePools().catch(() => {});
+      if (featureFlags.enableWarmPool) {
+         warmPoolManager.initializePools().catch(() => {});
+      } else {
+         log('🚀 BOOT', '⏭️  [WarmPool] Skipped eager pool pre-warming (DEMO_LIGHT=true)');
+      }
+
       getPool().query('SELECT NOW()', (err) => {
          log('🚀 BOOT', err ? '❌ DB Connection Failed' : '✅ DB Connected');
       });

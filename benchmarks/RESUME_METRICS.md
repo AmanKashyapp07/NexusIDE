@@ -2,7 +2,7 @@
 
 **Repository**: [NexusIDE](https://github.com/AmanKashyapp07/NexusIDE)  
 **Benchmark Owner**: NexusIDE Engineering Audit  
-**Audit Date**: November 14, 2026  
+**Audit Date**: December 19, 2026 (`gitSha: 86ba720`, Node `v20.20.0`, Docker `29.9.3`, Redis `8.8.0`, PostgreSQL `14.20`)  
 **Verification Standard**: Multi-Tiered Empirical Classification (Tier A: Production Component Integration, Tier B: Production Infrastructure & Algorithms, Tier C: Emulated Interface Tests, Tier D: Experimental Prototypes & Microbenchmarks).  
 **Principle**: Measurement accuracy over impressive numbers. Zero fabricated claims.
 
@@ -11,7 +11,7 @@
 ## 1. Vetted Resume Bullets (Action Verb + Implementation + Measurable Result + Context)
 
 ### Bullet 1: Pre-Warmed Docker Container Sandbox Pool
-> **"Engineered a pre-warmed Docker container sandbox pool with Linux CGroup quotas (1.5 cores, 1GB RAM, 500 PIDs), reducing workspace allocation latency from 118.5ms cold boot to 0.326ms warm checkout (363× faster, n=5) with run-scoped label tracking and verified daemon cleanup."**
+> **"Engineered a pre-warmed Docker container sandbox pool with Linux CGroup quotas (1.5 cores, 1GB RAM, 500 PIDs), reducing workspace allocation latency from 76.52ms cold boot to 0.296ms warm checkout (258.9× faster, n=25, p95 0.65ms) with run-scoped label tracking and verified daemon cleanup."**
 
 #### Evidence & Audit Record:
 - **Metric**: Sandbox container allocation latency (Cold vs Warm vs Exhaustion Fallback).
@@ -53,7 +53,7 @@
 ---
 
 ### Bullet 3: High-Velocity Redis Write-Behind & Write Coalescing
-> **"Designed a sub-millisecond Redis write-behind buffer for collaborative CRDT keystroke updates, achieving 1.53M updates/sec effective batch throughput via pipelining and cutting database write IOPS by 98.0% through multi-delta SQL coalescing."**
+> **"Designed a sub-millisecond Redis write-behind buffer for collaborative CRDT keystroke updates, achieving 1.45M updates/sec effective batch throughput via pipelining (98.6% burst latency drop) and cutting database write amplification by 98.0% through multi-delta SQL coalescing."**
 
 #### Evidence & Audit Record:
 - **Metric**: Keystroke ingestion latency & Database write amplification reduction.

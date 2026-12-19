@@ -3,6 +3,8 @@
  * High-Level Architecture: Tracks interactive input-to-echo roundtrips via `performance.mark` & `performance.measure`, while observing browser long tasks (> 50ms).
  */
 
+import { ENABLE_LATENCY_TELEMETRY } from '../config/featureFlags';
+
 class LatencyTelemetryService {
   private observer: PerformanceObserver | null = null;
   private markCounter = 0;
@@ -11,6 +13,7 @@ class LatencyTelemetryService {
    * Initializes browser PerformanceObserver for long tasks (> 50ms) and INP tracking.
    */
   public initPerformanceObserver(): void {
+    if (!ENABLE_LATENCY_TELEMETRY) return;
     if (typeof window === 'undefined' || !('PerformanceObserver' in window)) return;
 
     try {
@@ -57,7 +60,7 @@ class LatencyTelemetryService {
       performance.clearMarks(markName);
       performance.clearMeasures(measureName);
 
-      if (duration > thresholdMs) {
+      if (ENABLE_LATENCY_TELEMETRY && duration > thresholdMs) {
         console.warn(
           `[Latency Telemetry Guard] Echo SLA breached: ${duration.toFixed(2)}ms (Threshold: ${thresholdMs}ms)`
         );

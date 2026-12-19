@@ -17,6 +17,8 @@ import { Statistics } from '../common/statistics.mjs';
 import { Assertions } from '../common/assertions.mjs';
 import { BenchmarkLogger } from '../common/logger.mjs';
 import { detectEnvironment } from '../common/environment.mjs';
+import { writeResultEnvelope } from '../common/envelope.mjs';
+import { getIterations } from '../config/benchmark.config.mjs';
 
 async function run() {
   BenchmarkLogger.header('Benchmark 5: PostgreSQL Persistence Engine (Isolated Production Configuration)');
@@ -66,13 +68,14 @@ async function run() {
     results['pingLatency'] = pingStats;
     console.log(`  Ping (SELECT 1): Median ${pingStats.median} ms | p95 ${pingStats.p95} ms | ${pingStats.opsPerSec.toLocaleString()} queries/s`);
 
-    // 2. Single-Row Insert Latency (500 iters)
-    BenchmarkLogger.section('2. Single-Row CRDT BYTEA Insert (500 iterations)');
+    // 2. Single-Row Insert Latency
+    const singleInsertIters = getIterations('postgres');
+    BenchmarkLogger.section(`2. Single-Row CRDT BYTEA Insert (${singleInsertIters} iterations)`);
     const singleInsertSamples = [];
     const testFileUuid = crypto.randomUUID();
     const samplePayload = Buffer.from('CRDT_BINARY_DELTA_BLOCK_PAYLOAD_TEST');
 
-    for (let i = 0; i < 500; i++) {
+    for (let i = 0; i < singleInsertIters; i++) {
       const t0 = performance.now();
       await pool.query(
         `INSERT INTO ${BENCH_TABLE} (file_id, update) VALUES ($1, $2)`,
@@ -186,25 +189,21 @@ async function run() {
     }
   }
 
-  // Save results
-  const outputData = {
+  const resultsPath = writeResultEnvelope('postgres-persistence-production.json', {
     benchmark: 'PostgreSQL Persistence Engine',
-    timestamp: new Date().toISOString(),
+    tier: 'Tier B (PostgreSQL Infrastructure Benchmark: Direct SQL with Dedicated Pool)',
     environment: env,
-    evidenceTier: 'Tier B (PostgreSQL Infrastructure Benchmark: Direct SQL with Dedicated Pool matching Production Parameters)',
-    productionConfigurationRef: 'backend/src/db.ts',
-    scopeQualification: 'Direct-SQL PostgreSQL infrastructure benchmark measuring raw row, parameterized batch, and concurrent burst write throughput using a dedicated pool with production settings. Evaluates raw DB engine capability; application write coalescing is benchmarked in bench-redis-writebehind.ts.',
-    results
-  };
+    config: {
+      singleInsertIterations: getIterations('postgres'),
+      productionConfigurationRef: 'backend/src/db.ts'
+    },
+    results,
+    warnings: [
+      'Evaluates raw DB engine capability with dedicated pool; application write coalescing is benchmarked in bench-redis-writebehind.ts.'
+    ]
+  });
 
-  const resultsDir = path.resolve(__dirname, '..', 'results', 'raw');
-  fs.mkdirSync(resultsDir, { recursive: true });
-  fs.writeFileSync(
-    path.join(resultsDir, 'postgres-persistence-production.json'),
-    JSON.stringify(outputData, null, 2)
-  );
-
-  BenchmarkLogger.success(`Results written to ${path.join(resultsDir, 'postgres-persistence-production.json')}`);
+  BenchmarkLogger.success(`Results written to ${resultsPath}`);
 }
 
 run().catch(err => {

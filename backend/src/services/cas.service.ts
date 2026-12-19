@@ -125,8 +125,9 @@ export class CASService {
   static async buildMerkleTree(
     files: { path: string; content: string; language?: string | null }[]
   ): Promise<MerkleDAG> {
-    // For small file sets (<= 3 files), execute inline to avoid message-passing overhead.
-    if (files.length <= 3) {
+    const { featureFlags } = await import('../config/featureFlags.js');
+    // In DEMO_LIGHT (enableWorkerPool=false) or for small file sets, execute inline.
+    if (!featureFlags.enableWorkerPool || files.length <= 3) {
       return this.buildMerkleTreeInline(files);
     }
     try {

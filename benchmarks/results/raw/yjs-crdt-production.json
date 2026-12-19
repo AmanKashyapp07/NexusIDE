@@ -1,8 +1,11 @@
 {
-  "benchmark": "Yjs CRDT Real-Time Collaboration",
-  "timestamp": "2026-11-14T07:54:33.815Z",
+  "benchmark": "Real-Time Yjs CRDT Collaboration (Production WSSharedDoc)",
+  "tier": "Tier B (WSSharedDoc WS / Single-Host Redis Pub/Sub) / Tier D (In-Memory Microbenchmarks)",
+  "timestamp": "2026-12-19T13:01:01.239Z",
+  "gitSha": "86ba720",
+  "mode": "full",
   "environment": {
-    "timestamp": "2026-11-14T07:54:33.551Z",
+    "timestamp": "2026-12-19T13:01:00.938Z",
     "os": {
       "platform": "darwin",
       "release": "27.2.0",
@@ -10,20 +13,20 @@
       "cpus": 10,
       "cpuModel": "Apple M4",
       "totalMemoryGb": 16,
-      "freeMemoryGb": 0.06
+      "freeMemoryGb": 0.09
     },
     "runtime": {
-      "node": "v26.5.0",
-      "v8": "14.6.202.34-node.24",
-      "uv": "1.52.1"
+      "node": "v20.20.0",
+      "v8": "11.3.244.8-node.33",
+      "uv": "1.46.0"
     },
     "services": {
       "docker": {
         "available": true,
-        "version": "29.5.2",
+        "version": "29.9.3",
         "socket": "/Users/amankashyap/.docker/run/docker.sock",
-        "containers": 49,
-        "images": 5
+        "containers": 1,
+        "images": 1
       },
       "redis": {
         "available": true,
@@ -38,37 +41,35 @@
       }
     }
   },
-  "evidenceTiers": {
-    "level1_libraryMicrobenchmark": "Tier D (In-Memory Microbenchmark: Y.Doc insert/delete operations in RAM)",
-    "level2_productionWsSharedDoc": "Tier B (Component Test Harness: Real WebSocket clients connected to production WSSharedDoc class)",
-    "level3_redisPubSubMesh": "Tier B (Single-Host Distributed Harness: Redis Pub/Sub propagation and state vector convergence across Y.Doc instances)",
-    "level4_tombstoneInflation": "Tier D (In-Memory CRDT Engine Microbenchmark: Tombstone byte overhead with gc: false)"
+  "config": {
+    "wsPort": 49153,
+    "yjsLocalIterations": 1000,
+    "yjsDistributedIterations": 50,
+    "productionSources": [
+      "backend/src/services/yjsSyncEngine.service.ts",
+      "backend/src/services/redisAdapter.service.ts"
+    ]
   },
-  "productionSources": [
-    "backend/src/services/yjsSyncEngine.service.ts",
-    "backend/src/services/redisAdapter.service.ts"
-  ],
-  "scopeQualification": "Measures production WSSharedDoc synchronization concurrency over real WebSockets and Redis Pub/Sub update replication between document instances in a single-host environment. Full multi-instance production clustering with HTTP upgrade auth was not evaluated.",
   "results": {
     "level1_localLibrary": {
       "100": {
         "insertions": 100,
-        "elapsedMs": 1.494,
-        "insertionsPerSec": 66929,
+        "elapsedMs": 2.867,
+        "insertionsPerSec": 34878,
         "encodedStateBytes": 120,
         "bytesPerChar": 1.2
       },
       "1000": {
         "insertions": 1000,
-        "elapsedMs": 3.037,
-        "insertionsPerSec": 329263,
+        "elapsedMs": 4.679,
+        "insertionsPerSec": 213736,
         "encodedStateBytes": 1021,
         "bytesPerChar": 1.02
       },
       "5000": {
         "insertions": 5000,
-        "elapsedMs": 12.281,
-        "insertionsPerSec": 407144,
+        "elapsedMs": 18.128,
+        "insertionsPerSec": 275815,
         "encodedStateBytes": 5021,
         "bytesPerChar": 1
       }
@@ -78,7 +79,7 @@
         "clientCount": 2,
         "editsPerClient": 20,
         "totalEdits": 40,
-        "exactConvergenceMs": 7.85,
+        "exactConvergenceMs": 9.36,
         "allClientsBitIdentical": true,
         "stateVectorConvergenceVerified": true
       },
@@ -86,7 +87,7 @@
         "clientCount": 5,
         "editsPerClient": 20,
         "totalEdits": 100,
-        "exactConvergenceMs": 31.08,
+        "exactConvergenceMs": 21.66,
         "allClientsBitIdentical": true,
         "stateVectorConvergenceVerified": true
       },
@@ -94,27 +95,30 @@
         "clientCount": 10,
         "editsPerClient": 20,
         "totalEdits": 200,
-        "exactConvergenceMs": 37.97,
+        "exactConvergenceMs": 74.23,
         "allClientsBitIdentical": true,
         "stateVectorConvergenceVerified": true
       }
     },
     "level3_redisPubSubMesh": {
-      "iterations": 100,
+      "iterations": 50,
       "propagationStats": {
-        "n": 100,
-        "min": 0.063125,
-        "max": 0.241917,
-        "mean": 0.08673,
-        "median": 0.080916,
-        "p95": 0.123083,
-        "p99": 0.241917,
-        "p99SampleWarning": "Sample size n=100 insufficient for distinct p99 (floor(n*0.99)=99 selects max observation; requires n>=101)",
-        "stddev": 0.024749,
-        "opsPerSec": 12358
+        "n": 50,
+        "min": 0.08575,
+        "max": 0.195625,
+        "mean": 0.097175,
+        "median": 0.090563,
+        "q25": 0.088584,
+        "q75": 0.096959,
+        "iqr": 0.008375,
+        "p95": 0.123084,
+        "p99": 0.195625,
+        "p99SampleWarning": "Sample size n=50 insufficient for distinct p99 (floor(n*0.99)=49 selects max observation; requires n>=101)",
+        "stddev": 0.017766,
+        "opsPerSec": 11042
       },
       "crossInstanceConvergenceVerified": true,
-      "replicatedCharacters": 100
+      "replicatedCharacters": 50
     },
     "level4_tombstoneStateInflation": {
       "0%_deleted": {
@@ -130,16 +134,16 @@
         "deletedPct": 25,
         "remainingChars": 750,
         "gcFalseStateVectorBytes": 1040,
-        "freshDocStateVectorBytes": 771,
-        "tombstoneInflationPct": 34.89
+        "freshDocStateVectorBytes": 770,
+        "tombstoneInflationPct": 35.06
       },
       "50%_deleted": {
         "initialChars": 1000,
         "deletedPct": 50,
         "remainingChars": 500,
         "gcFalseStateVectorBytes": 1040,
-        "freshDocStateVectorBytes": 520,
-        "tombstoneInflationPct": 100
+        "freshDocStateVectorBytes": 521,
+        "tombstoneInflationPct": 99.62
       },
       "75%_deleted": {
         "initialChars": 1000,
@@ -150,5 +154,8 @@
         "tombstoneInflationPct": 283.76
       }
     }
-  }
+  },
+  "warnings": [
+    "Single-host evaluation; full multi-instance production clustering with HTTP upgrade auth was not evaluated."
+  ]
 }
