@@ -1,0 +1,39 @@
+{
+  "workload": {
+    "opsPerTrial": 5000,
+    "warmupOps": 500,
+    "trials": 3
+  },
+  "variants": {
+    "baseline": {
+      "count": 3,
+      "medianMs": 0.142,
+      "p95Ms": 0.196,
+      "meanMs": 0.142,
+      "opsPerSec": 35232109
+    },
+    "metrics": {
+      "count": 3,
+      "medianMs": 0.201,
+      "p95Ms": 0.366,
+      "meanMs": 0.26,
+      "opsPerSec": 24885898
+    },
+    "prometheus": {
+      "count": 3,
+      "medianMs": 2.079,
+      "p95Ms": 2.351,
+      "meanMs": 2.113,
+      "opsPerSec": 2404762
+    },
+    "logging": {
+      "count": 3,
+      "medianMs": 14.623,
+      "p95Ms": 18.41,
+      "meanMs": 15.813,
+      "opsPerSec": 341927
+    }
+  },
+  "timestamp": "2026-12-20T07:56:52.360Z",
+  "nodeVersion": "v20.20.0"
+}
