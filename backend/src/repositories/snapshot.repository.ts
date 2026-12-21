@@ -3,6 +3,44 @@ import { getPool } from '../db.js';
 import type { PoolClient } from 'pg';
 import { CASService } from '../services/cas.service.js';
 import { logCatch, logWarn } from '../services/logger.service.js';
+import { objectStorage } from '../services/objectStorage.service.js';
+
+async function loadBlobContents(
+   runner: Pick<PoolClient, 'query'>,
+   blobHashes: string[]
+): Promise<Map<string, string>> {
+   const blobMap = new Map<string, string>();
+   if (blobHashes.length === 0) return blobMap;
+
+   const blobsRes = await runner.query<{ hash: string; data: Buffer | null; content: string | null }>(
+      `SELECT hash, data, content FROM git_blobs WHERE hash = ANY($1)`,
+      [blobHashes]
+   );
+
+   const s3Misses: string[] = [];
+   for (const r of blobsRes.rows) {
+      if (r.data && r.data.length > 0) {
+         blobMap.set(r.hash, Buffer.from(r.data).toString('utf8'));
+      } else if (r.content !== null && r.content !== undefined) {
+         blobMap.set(r.hash, r.content);
+      } else if (objectStorage.isEnabled()) {
+         s3Misses.push(r.hash);
+      } else {
+         blobMap.set(r.hash, '');
+      }
+   }
+
+   if (s3Misses.length > 0) {
+      await Promise.all(
+         s3Misses.map(async (hash) => {
+            const buf = await objectStorage.getBlob(hash.trim());
+            blobMap.set(hash, buf ? buf.toString('utf8') : '');
+         })
+      );
+   }
+
+   return blobMap;
+}
 
 interface StoredTreeEntry {
    path: string;
@@ -94,17 +132,19 @@ export class SnapshotRepository {
          // 2. Build Merkle DAG & Compute Hashes
          const { rootTreeHash, blobsToInsert, treesToInsert } = await CASService.buildMerkleTree(files);
 
-         // 3. Bulk Insert Blobs — single unnest INSERT instead of N sequential round-trips.
-         // WHY: For a 50-file workspace, the loop fired 50 individual INSERT statements per snapshot.
-         // A single unnest query is 1 round-trip regardless of file count, cutting latency ~8×.
+         // 3. Bulk Insert Blobs — offload payloads to S3/MinIO when enabled, otherwise store inline BYTEA
          if (blobsToInsert.length > 0) {
+            const s3Enabled = objectStorage.isEnabled();
+            if (s3Enabled) {
+               await objectStorage.putBlobs(blobsToInsert);
+            }
             await runner.query(
                `INSERT INTO git_blobs (hash, data, size_bytes)
                 SELECT unnest($1::text[]), unnest($2::bytea[]), unnest($3::int[])
                 ON CONFLICT (hash) DO NOTHING`,
                [
                   blobsToInsert.map(b => b.hash),
-                  blobsToInsert.map(b => Buffer.from(b.content)),
+                  blobsToInsert.map(b => (s3Enabled ? Buffer.alloc(0) : Buffer.from(b.content))),
                   blobsToInsert.map(b => b.sizeBytes),
                ]
             );
@@ -182,20 +222,12 @@ export class SnapshotRepository {
          );
 
          let entries: StoredTreeEntry[] = [];
-         const blobMap = new Map<string, string>();
+         let blobMap = new Map<string, string>();
 
          if (treeRes.rows.length > 0) {
             entries = treeRes.rows[0]!.entries;
             const blobHashes = entries.map((e) => e.hash);
-            if (blobHashes.length > 0) {
-               const blobsRes = await runner.query<{ hash: string; data: Buffer | null; content: string | null }>(
-                  `SELECT hash, data, content FROM git_blobs WHERE hash = ANY($1)`,
-                  [blobHashes]
-               );
-               for (const r of blobsRes.rows) {
-                  blobMap.set(r.hash, r.data ? Buffer.from(r.data).toString('utf8') : (r.content ?? ''));
-               }
-            }
+            blobMap = await loadBlobContents(runner, blobHashes);
          } else {
             // Fallback for legacy snapshot_files
             const legacyFiles = await runner.query<{ path: string; content: string; language: string }>(
@@ -300,17 +332,7 @@ export class SnapshotRepository {
       if (treeRes.rows.length > 0) {
          const entries = treeRes.rows[0]!.entries;
          const blobHashes = entries.map((e) => e.hash);
-         
-         const blobMap = new Map<string, string>();
-         if (blobHashes.length > 0) {
-            const blobsRes = await runner.query<{ hash: string; data: Buffer | null; content: string | null }>(
-               `SELECT hash, data, content FROM git_blobs WHERE hash = ANY($1)`,
-               [blobHashes]
-            );
-            for (const r of blobsRes.rows) {
-               blobMap.set(r.hash, r.data ? Buffer.from(r.data).toString('utf8') : (r.content ?? ''));
-            }
-         }
+         const blobMap = await loadBlobContents(runner, blobHashes);
 
          return entries.map((e): SnapshotFileEntity => ({
             path: e.path,
