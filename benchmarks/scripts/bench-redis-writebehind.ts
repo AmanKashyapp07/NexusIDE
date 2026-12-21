@@ -24,7 +24,7 @@ import { Assertions } from '../common/assertions.mjs';
 import { BenchmarkLogger } from '../common/logger.mjs';
 import { detectEnvironment } from '../common/environment.mjs';
 import { writeResultEnvelope } from '../common/envelope.mjs';
-import { benchmarkConfig, getIterations } from '../config/benchmark.config.mjs';
+import { benchmarkConfig, getBenchMode, getIterations } from '../config/benchmark.config.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -81,6 +81,14 @@ async function run() {
     BenchmarkLogger.section(`1. bufferCrdtUpdate Ingestion (${redisIters} iterations)`);
     const sampleUpdate = Buffer.from('crdt-binary-keystroke-delta-sample');
 
+    // Warmup Redis path before timed ingestion
+    const warmupKey = `bench:warmup:${Date.now()}`;
+    for (let w = 0; w < 20; w++) {
+      await crdtWriteBehindService.bufferCrdtUpdate(warmupKey, sampleUpdate);
+    }
+    await redis.del(`crdt:buffer:${warmupKey}`);
+    await redis.srem('crdt:dirty_files', warmupKey);
+
     const singleIngestionSamples = [];
     for (let i = 0; i < redisIters; i++) {
       const t0 = performance.now();
@@ -134,43 +142,54 @@ async function run() {
     // =========================================================================
     // 2b. 500-UPDATE BURST: Sequential Unbatched vs Pipelined Batch Comparison
     // =========================================================================
-    BenchmarkLogger.section('2b. 500-Update Burst Ingestion (Sequential vs Pipelined)');
-    const burstFileSeq = `bench-file-burst-seq-${Date.now()}`;
-    const burstFilePipe = `bench-file-burst-pipe-${Date.now()}`;
+    const burstTrials = getBenchMode() === 'quick' ? 2 : 5;
+    BenchmarkLogger.section(`2b. 500-Update Burst Ingestion (Sequential vs Pipelined, n=${burstTrials})`);
     const burstUpdates = Array.from({ length: 500 }, (_, i) => Buffer.from(`burst-keystroke-delta-${i}-${Date.now()}`));
+    const seqBurstSamples: number[] = [];
+    const pipeBurstSamples: number[] = [];
 
-    // Measure 500 sequential unbatched bufferCrdtUpdate calls
-    const t0Seq = performance.now();
-    for (let i = 0; i < 500; i++) {
-      await crdtWriteBehindService.bufferCrdtUpdate(burstFileSeq, burstUpdates[i]);
+    for (let t = 0; t < burstTrials; t++) {
+      const burstFileSeq = `bench-file-burst-seq-${t}-${Date.now()}`;
+      const burstFilePipe = `bench-file-burst-pipe-${t}-${Date.now()}`;
+
+      const t0Seq = performance.now();
+      for (let i = 0; i < 500; i++) {
+        await crdtWriteBehindService.bufferCrdtUpdate(burstFileSeq, burstUpdates[i]);
+      }
+      seqBurstSamples.push(performance.now() - t0Seq);
+
+      const t0Pipe = performance.now();
+      await crdtWriteBehindService.bufferCrdtUpdatesBatch(burstFilePipe, burstUpdates);
+      pipeBurstSamples.push(performance.now() - t0Pipe);
+
+      await redis.del(`crdt:buffer:${burstFileSeq}`);
+      await redis.srem('crdt:dirty_files', burstFileSeq);
+      await redis.del(`crdt:buffer:${burstFilePipe}`);
+      await redis.srem('crdt:dirty_files', burstFilePipe);
     }
-    const burstSequentialDurationMs = performance.now() - t0Seq;
 
-    // Measure 500 updates in a single pipelined batch call
-    const t0Pipe = performance.now();
-    await crdtWriteBehindService.bufferCrdtUpdatesBatch(burstFilePipe, burstUpdates);
-    const burstPipelinedDurationMs = performance.now() - t0Pipe;
+    const seqBurstStats = Statistics.summarize(seqBurstSamples);
+    const pipeBurstStats = Statistics.summarize(pipeBurstSamples);
+    const burstSequentialDurationMs = seqBurstStats.median;
+    const burstPipelinedDurationMs = pipeBurstStats.median;
 
     const burstLatencyReductionPct = Number(((1 - (burstPipelinedDurationMs / burstSequentialDurationMs)) * 100).toFixed(2));
     const burstSpeedup = Number((burstSequentialDurationMs / burstPipelinedDurationMs).toFixed(1));
 
     results['burstComparison_500'] = {
       updateCount: 500,
+      trials: burstTrials,
       sequentialUnbatchedDurationMs: Number(burstSequentialDurationMs.toFixed(2)),
       pipelinedBatchDurationMs: Number(burstPipelinedDurationMs.toFixed(2)),
+      sequentialStats: seqBurstStats,
+      pipelinedStats: pipeBurstStats,
       latencyReductionPct: burstLatencyReductionPct,
       speedupFactor: burstSpeedup
     };
 
-    console.log(`  500 Sequential Unbatched Writes: ${burstSequentialDurationMs.toFixed(2)} ms`);
-    console.log(`  500 Pipelined Batch Write:       ${burstPipelinedDurationMs.toFixed(2)} ms`);
-    console.log(`  Burst Speedup:                   ${burstSpeedup}x faster (${burstLatencyReductionPct}% latency reduction)`);
-
-    // Clean up burst buffers
-    await redis.del(`crdt:buffer:${burstFileSeq}`);
-    await redis.srem('crdt:dirty_files', burstFileSeq);
-    await redis.del(`crdt:buffer:${burstFilePipe}`);
-    await redis.srem('crdt:dirty_files', burstFilePipe);
+    console.log(`  500 Sequential Unbatched (n=${burstTrials}): Median ${burstSequentialDurationMs.toFixed(2)} ms (IQR ${seqBurstStats.iqr.toFixed(2)} ms)`);
+    console.log(`  500 Pipelined Batch (n=${burstTrials}):      Median ${burstPipelinedDurationMs.toFixed(2)} ms (IQR ${pipeBurstStats.iqr.toFixed(2)} ms)`);
+    console.log(`  Burst Speedup:                        ${burstSpeedup}x faster (${burstLatencyReductionPct}% latency reduction)`);
 
     // =========================================================================
     // 3. PERSISTENCE FLUSH LIFECYCLE (flushFileBuffer -> PostgreSQL file_updates)
@@ -212,10 +231,18 @@ async function run() {
     const queueDepthAfterFlush = await crdtWriteBehindService.getPendingBufferSize(testFileId);
     Assertions.assertEqual(queueDepthAfterFlush, 0, 'Redis queue depth must be 0 after flush');
 
-    // Verify compound update row in PostgreSQL file_updates
-    const dbRowRes = await pool.query('SELECT count(*) as count FROM file_updates WHERE file_id = $1', [testFileId]);
-    const persistedRowCount = Number(dbRowRes.rows[0].count);
+    // Verify compound update row in PostgreSQL file_updates & decode merged Yjs payload
+    const dbRowRes = await pool.query('SELECT update FROM file_updates WHERE file_id = $1', [testFileId]);
+    const persistedRowCount = dbRowRes.rows.length;
     Assertions.assertEqual(persistedRowCount, 1, 'Should coalesce 50 updates into 1 compound row in PostgreSQL');
+
+    const decodedDoc = new Y.Doc({ gc: false });
+    Y.applyUpdate(decodedDoc, new Uint8Array(dbRowRes.rows[0].update));
+    Assertions.assertEqual(
+      decodedDoc.getText('content').toString(),
+      ytext.toString(),
+      'Decoded PostgreSQL compound update must match all 50 buffered edits'
+    );
 
     results['flushLifecycle'] = {
       bufferedUpdatesCount: 50,

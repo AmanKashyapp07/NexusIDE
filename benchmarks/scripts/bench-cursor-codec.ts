@@ -323,36 +323,39 @@ async function run() {
 
     const codecIters = getIterations('codec');
     const codecWarmup = Math.min(benchmarkConfig.warmupIterations.codec, codecIters);
+    const runSyncTimed = (fn: () => void) => count <= 50
+      ? Statistics.measureSyncBatched(fn, 500, Math.max(20, Math.floor(codecIters / 50)), 10)
+      : Statistics.measureSync(fn, codecIters, codecWarmup);
 
     // Measure 8-byte encoding
-    const binary8EncodeStats = Statistics.measureSync(() => {
+    const binary8EncodeStats = runSyncTimed(() => {
       encodeCursorBatch(cursors8);
-    }, codecIters, codecWarmup);
+    });
 
     // Measure 12-byte encoding
-    const binary12EncodeStats = Statistics.measureSync(() => {
+    const binary12EncodeStats = runSyncTimed(() => {
       encodeCursorBatch12(cursors12);
-    }, codecIters, codecWarmup);
+    });
 
     // Measure JSON stringify
-    const jsonEncodeStats = Statistics.measureSync(() => {
+    const jsonEncodeStats = runSyncTimed(() => {
       JSON.stringify(jsonEquivalent);
-    }, codecIters, codecWarmup);
+    });
 
     // Measure 8-byte decoding
-    const binary8DecodeStats = Statistics.measureSync(() => {
+    const binary8DecodeStats = runSyncTimed(() => {
       decodeCursorBatch(binary8Buffer);
-    }, codecIters, codecWarmup);
+    });
 
     // Measure 12-byte decoding
-    const binary12DecodeStats = Statistics.measureSync(() => {
+    const binary12DecodeStats = runSyncTimed(() => {
       decodeCursorBatch12(binary12Buffer);
-    }, codecIters, codecWarmup);
+    });
 
     // Measure JSON parse
-    const jsonDecodeStats = Statistics.measureSync(() => {
+    const jsonDecodeStats = runSyncTimed(() => {
       JSON.parse(jsonString);
-    }, codecIters, codecWarmup);
+    });
 
     const encodeSpeedup8 = Number((binary8EncodeStats.opsPerSec / jsonEncodeStats.opsPerSec).toFixed(2));
     const decodeSpeedup8 = Number((binary8DecodeStats.opsPerSec / jsonDecodeStats.opsPerSec).toFixed(2));

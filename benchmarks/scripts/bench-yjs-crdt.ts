@@ -19,14 +19,14 @@ if (!process.env.DATABASE_URL) {
 
 // Direct production imports
 import { WSSharedDoc } from '../../backend/src/services/yjsSyncEngine.service.js';
-import { publishYjsUpdate } from '../../backend/src/services/redisAdapter.service.js';
+import { publishYjsUpdate, redisPublisher, redisSubscriber } from '../../backend/src/services/redisAdapter.service.js';
 
 import { Statistics } from '../common/statistics.mjs';
 import { Assertions } from '../common/assertions.mjs';
 import { BenchmarkLogger } from '../common/logger.mjs';
 import { detectEnvironment } from '../common/environment.mjs';
 import { writeResultEnvelope } from '../common/envelope.mjs';
-import { benchmarkConfig, getIterations } from '../config/benchmark.config.mjs';
+import { benchmarkConfig, getBenchMode, getIterations } from '../config/benchmark.config.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WS_PORT = benchmarkConfig.ports.yjsWsBenchmark;
@@ -73,19 +73,20 @@ async function run() {
   // =========================================================================
   BenchmarkLogger.section('Level 2: Production WSSharedDoc WebSocket Collaboration');
 
-  const docName = `bench-ws-${Date.now()}`;
-  const sharedDoc = new WSSharedDoc(docName, crypto.randomUUID(), crypto.randomUUID());
+  let activeSharedDoc: WSSharedDoc | null = null;
   
-  // Spin up real WebSocket server hosting the production WSSharedDoc
+  // Spin up real WebSocket server hosting the per-tier production WSSharedDoc
   const wss = new WebSocketServer({ port: WS_PORT });
 
   wss.on('connection', ws => {
-    sharedDoc.conns.set(ws, new Set());
+    const doc = activeSharedDoc;
+    if (!doc) return;
+    doc.conns.set(ws, new Set());
 
     // Send initial sync step 1
     const encoder = encoding.createEncoder();
     encoding.writeVarUint(encoder, 0);
-    syncProtocol.writeSyncStep1(encoder, sharedDoc);
+    syncProtocol.writeSyncStep1(encoder, doc);
     ws.send(encoding.toUint8Array(encoder));
 
     ws.on('message', (message: Buffer) => {
@@ -97,141 +98,150 @@ async function run() {
         if (type === 0) { // Sync message
           const syncEncoder = encoding.createEncoder();
           encoding.writeVarUint(syncEncoder, 0);
-          syncProtocol.readSyncMessage(decoder, syncEncoder, sharedDoc, ws);
+          syncProtocol.readSyncMessage(decoder, syncEncoder, doc, ws);
           if (encoding.length(syncEncoder) > 1) {
-            sharedDoc.send(ws, encoding.toUint8Array(syncEncoder));
+            doc.send(ws, encoding.toUint8Array(syncEncoder));
           }
         }
       } catch {}
     });
 
     ws.on('close', () => {
-      sharedDoc.conns.delete(ws);
+      doc.conns.delete(ws);
     });
   });
 
   results['level2_productionWsSharedDoc'] = {};
   const clientTiers = [2, 5, 10];
+  const wsTrials = getBenchMode() === 'quick' ? 1 : 3;
 
   for (const clientCount of clientTiers) {
-    const clients: { ws: WebSocket; doc: Y.Doc; text: Y.Text }[] = [];
-
-    // Connect N real clients
-    await new Promise<void>(resolve => {
-      let ready = 0;
-      for (let i = 0; i < clientCount; i++) {
-        const ws = new WebSocket(`ws://127.0.0.1:${WS_PORT}`);
-        const cDoc = new Y.Doc({ gc: false });
-        const cText = cDoc.getText('content');
-
-        ws.on('message', (data: Buffer) => {
-          const uint8 = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-          const dec = decoding.createDecoder(uint8);
-          const type = decoding.readVarUint(dec);
-          if (type === 0) {
-            const enc = encoding.createEncoder();
-            encoding.writeVarUint(enc, 0);
-            syncProtocol.readSyncMessage(dec, enc, cDoc, ws);
-            if (encoding.length(enc) > 1) {
-              ws.send(encoding.toUint8Array(enc));
-            }
-          }
-        });
-
-        // Broadcast local client changes to server
-        cDoc.on('update', (update: Uint8Array) => {
-          const enc = encoding.createEncoder();
-          encoding.writeVarUint(enc, 0);
-          syncProtocol.writeUpdate(enc, update);
-          if (ws.readyState === WebSocket.OPEN) {
-            ws.send(encoding.toUint8Array(enc));
-          }
-        });
-
-        ws.on('open', () => {
-          clients.push({ ws, doc: cDoc, text: cText });
-          ready++;
-          if (ready === clientCount) resolve();
-        });
-      }
-    });
-
-    // Ensure initial handshake completes
-    await new Promise(r => setTimeout(r, 20));
-
+    const tierSamples: number[] = [];
     const editsPerClient = 20;
     const totalTargetEdits = clientCount * editsPerClient;
 
-    // Dynamically measure true convergence time with bounded safety timeout
-    const convergencePromise = new Promise<{ durationMs: number; finalChars: number }>((resolve, reject) => {
-      const t0 = performance.now();
-      let settled = false;
-      let pollTimer: NodeJS.Timeout | null = null;
+    for (let trial = 0; trial < wsTrials; trial++) {
+      // Isolate a fresh WSSharedDoc per trial so prior-tier/trial edits never leak
+      activeSharedDoc = new WSSharedDoc(`bench-ws-${clientCount}-${trial}-${Date.now()}`, crypto.randomUUID(), crypto.randomUUID());
+      const clients: { ws: WebSocket; doc: Y.Doc; text: Y.Text }[] = [];
 
-      const cleanup = () => {
-        settled = true;
-        clearTimeout(timeoutTimer);
-        if (pollTimer) clearTimeout(pollTimer);
-      };
+      // Connect N real clients
+      await new Promise<void>(resolve => {
+        let ready = 0;
+        for (let i = 0; i < clientCount; i++) {
+          const ws = new WebSocket(`ws://127.0.0.1:${WS_PORT}`);
+          const cDoc = new Y.Doc({ gc: false });
+          const cText = cDoc.getText('content');
 
-      const timeoutTimer = setTimeout(() => {
-        if (settled) return;
-        cleanup();
-        reject(new Error(`Timeout: Convergence did not occur within 10,000 ms for ${clientCount} clients`));
-      }, 10000);
+          ws.on('message', (data: Buffer) => {
+            const uint8 = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+            const dec = decoding.createDecoder(uint8);
+            const type = decoding.readVarUint(dec);
+            if (type === 0) {
+              const enc = encoding.createEncoder();
+              encoding.writeVarUint(enc, 0);
+              syncProtocol.readSyncMessage(dec, enc, cDoc, ws);
+              if (encoding.length(enc) > 1) {
+                ws.send(encoding.toUint8Array(enc));
+              }
+            }
+          });
 
-      const checkConvergence = () => {
-        if (settled) return;
-        const firstLen = clients[0].text.length;
-        if (firstLen >= totalTargetEdits) {
-          const firstContent = clients[0].text.toString();
-          const firstSv = Buffer.from(Y.encodeStateVector(clients[0].doc));
-          const allMatch = clients.every(c =>
-            c.text.length === firstLen &&
-            c.text.toString() === firstContent &&
-            Buffer.from(Y.encodeStateVector(c.doc)).equals(firstSv)
-          );
-          if (allMatch) {
-            cleanup();
-            const durationMs = performance.now() - t0;
-            resolve({ durationMs, finalChars: firstLen });
-            return;
-          }
-        }
-        if (!settled) {
-          pollTimer = setTimeout(checkConvergence, 2);
-        }
-      };
+          // Broadcast local client changes to server
+          cDoc.on('update', (update: Uint8Array) => {
+            const enc = encoding.createEncoder();
+            encoding.writeVarUint(enc, 0);
+            syncProtocol.writeUpdate(enc, update);
+            if (ws.readyState === WebSocket.OPEN) {
+              ws.send(encoding.toUint8Array(enc));
+            }
+          });
 
-      // Emit edits concurrently from each client
-      for (let edit = 0; edit < editsPerClient; edit++) {
-        for (let cIdx = 0; cIdx < clientCount; cIdx++) {
-          const client = clients[cIdx];
-          client.doc.transact(() => {
-            client.text.insert(client.text.length, String.fromCharCode((cIdx % 26) + 65));
+          ws.on('open', () => {
+            clients.push({ ws, doc: cDoc, text: cText });
+            ready++;
+            if (ready === clientCount) resolve();
           });
         }
-      }
+      });
 
-      checkConvergence();
-    });
+      // Ensure initial handshake completes
+      await new Promise(r => setTimeout(r, 20));
 
-    const convergence = await convergencePromise;
+      // Dynamically measure true convergence time with bounded safety timeout
+      const convergence = await new Promise<{ durationMs: number; finalChars: number }>((resolve, reject) => {
+        const t0 = performance.now();
+        let settled = false;
+        let pollTimer: NodeJS.Timeout | null = null;
 
+        const cleanup = () => {
+          settled = true;
+          clearTimeout(timeoutTimer);
+          if (pollTimer) clearTimeout(pollTimer);
+        };
+
+        const timeoutTimer = setTimeout(() => {
+          if (settled) return;
+          cleanup();
+          reject(new Error(`Timeout: Convergence did not occur within 10,000 ms for ${clientCount} clients`));
+        }, 10000);
+
+        const checkConvergence = () => {
+          if (settled) return;
+          const firstLen = clients[0].text.length;
+          if (firstLen >= totalTargetEdits) {
+            const firstContent = clients[0].text.toString();
+            const firstSv = Buffer.from(Y.encodeStateVector(clients[0].doc));
+            const allMatch = clients.every(c =>
+              c.text.length === firstLen &&
+              c.text.toString() === firstContent &&
+              Buffer.from(Y.encodeStateVector(c.doc)).equals(firstSv)
+            );
+            if (allMatch) {
+              cleanup();
+              const durationMs = performance.now() - t0;
+              resolve({ durationMs, finalChars: firstLen });
+              return;
+            }
+          }
+          if (!settled) {
+            pollTimer = setTimeout(checkConvergence, 2);
+          }
+        };
+
+        // Emit edits concurrently from each client
+        for (let edit = 0; edit < editsPerClient; edit++) {
+          for (let cIdx = 0; cIdx < clientCount; cIdx++) {
+            const client = clients[cIdx];
+            client.doc.transact(() => {
+              client.text.insert(client.text.length, String.fromCharCode((cIdx % 26) + 65));
+            });
+          }
+        }
+
+        checkConvergence();
+      });
+
+      tierSamples.push(convergence.durationMs);
+
+      // Teardown clients for next trial/tier
+      for (const c of clients) c.ws.close();
+      await new Promise(r => setTimeout(r, 15));
+    }
+
+    const tierStats = Statistics.summarize(tierSamples);
     results['level2_productionWsSharedDoc'][clientCount] = {
       clientCount,
+      trials: wsTrials,
       editsPerClient,
       totalEdits: totalTargetEdits,
-      exactConvergenceMs: Number(convergence.durationMs.toFixed(2)),
+      exactConvergenceMs: Number(tierStats.median.toFixed(2)),
+      stats: tierStats,
       allClientsBitIdentical: true,
       stateVectorConvergenceVerified: true
     };
 
-    console.log(`  ${clientCount} Real WS Clients on WSSharedDoc: True convergence in ${convergence.durationMs.toFixed(2)} ms (${totalTargetEdits} edits | Content & State-Vector Identical: YES ✓)`);
-
-    // Teardown clients for next tier
-    for (const c of clients) c.ws.close();
-    await new Promise(r => setTimeout(r, 15));
+    console.log(`  ${clientCount} Real WS Clients on WSSharedDoc (n=${wsTrials}): Median ${tierStats.median.toFixed(2)} ms | IQR ${tierStats.iqr.toFixed(2)} ms (${totalTargetEdits} edits | Content & State-Vector Identical: YES ✓)`);
   }
 
   wss.close();
@@ -311,6 +321,7 @@ async function run() {
 
   await redisSub.unsubscribe();
   await redisSub.quit();
+  await Promise.allSettled([redisPublisher.quit(), redisSubscriber.quit()]);
 
   // =========================================================================
   // LEVEL 4: Encoded State Vector Tombstone Inflation under gc: false

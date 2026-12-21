@@ -7,11 +7,12 @@ import { WebSocketServer, WebSocket } from 'ws';
 // Direct production import
 import { TerminalStreamBuffer } from '../../backend/src/terminal/terminalStreamBuffer.js';
 
+import { Statistics } from '../common/statistics.mjs';
 import { Assertions } from '../common/assertions.mjs';
 import { BenchmarkLogger } from '../common/logger.mjs';
 import { detectEnvironment } from '../common/environment.mjs';
 import { writeResultEnvelope } from '../common/envelope.mjs';
-import { benchmarkConfig } from '../config/benchmark.config.mjs';
+import { benchmarkConfig, getBenchMode } from '../config/benchmark.config.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WS_PORT = benchmarkConfig.ports.terminalWsBenchmark;
@@ -113,99 +114,77 @@ async function run() {
     });
   }
 
+  const scenarioTrials = getBenchMode() === 'quick' ? 2 : 5;
+
+  async function runScenarioTrials(chunks: Buffer[]) {
+    const directDur: number[] = [];
+    const bufferedDur: number[] = [];
+    const directFrames: number[] = [];
+    const bufferedFrames: number[] = [];
+    for (let t = 0; t < scenarioTrials; t++) {
+      const d = await runWorkload(chunks, false);
+      const b = await runWorkload(chunks, true);
+      Assertions.assert(b.integrityVerified, 'Data corruption detected in buffered terminal delivery');
+      directDur.push(d.deliveryDurationMs);
+      bufferedDur.push(b.deliveryDurationMs);
+      directFrames.push(d.framesReceived);
+      bufferedFrames.push(b.framesReceived);
+    }
+    const dStats = Statistics.summarize(directDur);
+    const bStats = Statistics.summarize(bufferedDur);
+    const dFrameMed = Statistics.summarize(directFrames).median;
+    const bFrameMed = Statistics.summarize(bufferedFrames).median;
+    const reductionPct = Number(((1 - (bFrameMed / dFrameMed)) * 100).toFixed(2));
+    const latencyDeltaMs = Number((bStats.median - dStats.median).toFixed(2));
+    return {
+      trials: scenarioTrials,
+      directFrames: Math.round(dFrameMed),
+      bufferedFrames: Math.round(bFrameMed),
+      frameReductionPct: reductionPct,
+      directDeliveryDurationMs: Number(dStats.median.toFixed(2)),
+      bufferedDeliveryDurationMs: Number(bStats.median.toFixed(2)),
+      directStats: dStats,
+      bufferedStats: bStats,
+      latencyTradeoffDeltaMs: latencyDeltaMs,
+      integrityVerified: true
+    };
+  }
+
   // Workload A: 100 chunks of 256 bytes
-  BenchmarkLogger.section('Scenario A: Standard Terminal Output (100 chunks x 256 B = 25.6 KB)');
+  BenchmarkLogger.section(`Scenario A: Standard Terminal Output (100 chunks x 256 B = 25.6 KB, n=${scenarioTrials})`);
   const chunksA = Array.from({ length: 100 }, (_, i) => Buffer.alloc(256, (i % 26) + 65));
-
-  const directA = await runWorkload(chunksA, false);
-  const bufferedA = await runWorkload(chunksA, true);
-  const reductionA = Number(((1 - (bufferedA.framesReceived / directA.framesReceived)) * 100).toFixed(2));
-  const latencyDeltaA = Number((bufferedA.deliveryDurationMs - directA.deliveryDurationMs).toFixed(2));
-  Assertions.assert(bufferedA.integrityVerified, 'Scenario A data corruption detected');
-
-  results['scenarioA_100x256B'] = {
-    inputChunks: 100,
-    directFrames: directA.framesReceived,
-    bufferedFrames: bufferedA.framesReceived,
-    frameReductionPct: reductionA,
-    directDeliveryDurationMs: Number(directA.deliveryDurationMs.toFixed(2)),
-    bufferedDeliveryDurationMs: Number(bufferedA.deliveryDurationMs.toFixed(2)),
-    latencyTradeoffDeltaMs: latencyDeltaA,
-    integrityVerified: bufferedA.integrityVerified
-  };
-  console.log(`  Direct:   ${directA.framesReceived} WS frames in ${directA.deliveryDurationMs.toFixed(2)} ms`);
-  console.log(`  Buffered: ${bufferedA.framesReceived} WS frames in ${bufferedA.deliveryDurationMs.toFixed(2)} ms (${reductionA}% frame reduction)`);
-  console.log(`  Latency Trade-off: +${latencyDeltaA} ms added delay within configured 10ms micro-window budget`);
-  console.log(`  Integrity: ${bufferedA.integrityVerified ? '100% BIT-FOR-BIT MATCH' : 'FAIL'}`);
+  const resA = await runScenarioTrials(chunksA);
+  results['scenarioA_100x256B'] = { inputChunks: 100, ...resA };
+  console.log(`  Direct:   ${resA.directFrames} WS frames in ${resA.directDeliveryDurationMs} ms (IQR ${resA.directStats.iqr} ms)`);
+  console.log(`  Buffered: ${resA.bufferedFrames} WS frames in ${resA.bufferedDeliveryDurationMs} ms (${resA.frameReductionPct}% frame reduction)`);
+  console.log(`  Integrity: 100% BIT-FOR-BIT MATCH`);
 
   // Workload B: High-velocity burst (1,000 chunks x 64 bytes = 64 KB)
-  BenchmarkLogger.section('Scenario B: High-Velocity Burst (1,000 chunks x 64 B = 64 KB)');
+  BenchmarkLogger.section(`Scenario B: High-Velocity Burst (1,000 chunks x 64 B = 64 KB, n=${scenarioTrials})`);
   const chunksB = Array.from({ length: 1000 }, (_, i) => Buffer.alloc(64, (i % 26) + 97));
-
-  const directB = await runWorkload(chunksB, false);
-  const bufferedB = await runWorkload(chunksB, true);
-  const reductionB = Number(((1 - (bufferedB.framesReceived / directB.framesReceived)) * 100).toFixed(2));
-  const latencyDeltaB = Number((bufferedB.deliveryDurationMs - directB.deliveryDurationMs).toFixed(2));
-  Assertions.assert(bufferedB.integrityVerified, 'Scenario B data corruption detected');
-
-  results['scenarioB_1000x64B'] = {
-    inputChunks: 1000,
-    directFrames: directB.framesReceived,
-    bufferedFrames: bufferedB.framesReceived,
-    frameReductionPct: reductionB,
-    directDeliveryDurationMs: Number(directB.deliveryDurationMs.toFixed(2)),
-    bufferedDeliveryDurationMs: Number(bufferedB.deliveryDurationMs.toFixed(2)),
-    latencyTradeoffDeltaMs: latencyDeltaB,
-    integrityVerified: bufferedB.integrityVerified
-  };
-  console.log(`  Direct:   ${directB.framesReceived} WS frames in ${directB.deliveryDurationMs.toFixed(2)} ms`);
-  console.log(`  Buffered: ${bufferedB.framesReceived} WS frames in ${bufferedB.deliveryDurationMs.toFixed(2)} ms (${reductionB}% frame reduction)`);
-  console.log(`  Latency Trade-off: +${latencyDeltaB} ms added delay within configured 10ms micro-window budget`);
-  console.log(`  Integrity: ${bufferedB.integrityVerified ? '100% BIT-FOR-BIT MATCH' : 'FAIL'}`);
+  const resB = await runScenarioTrials(chunksB);
+  results['scenarioB_1000x64B'] = { inputChunks: 1000, ...resB };
+  console.log(`  Direct:   ${resB.directFrames} WS frames in ${resB.directDeliveryDurationMs} ms`);
+  console.log(`  Buffered: ${resB.bufferedFrames} WS frames in ${resB.bufferedDeliveryDurationMs} ms (${resB.frameReductionPct}% frame reduction)`);
+  console.log(`  Integrity: 100% BIT-FOR-BIT MATCH`);
 
   // Workload C: Large Chunks (10 chunks x 8 KB = 80 KB)
-  BenchmarkLogger.section('Scenario C: Large Streaming Chunks (10 chunks x 8 KB = 80 KB)');
+  BenchmarkLogger.section(`Scenario C: Large Streaming Chunks (10 chunks x 8 KB = 80 KB, n=${scenarioTrials})`);
   const chunksC = Array.from({ length: 10 }, (_, i) => Buffer.alloc(8192, i + 65));
-
-  const directC = await runWorkload(chunksC, false);
-  const bufferedC = await runWorkload(chunksC, true);
-  const reductionC = Number(((1 - (bufferedC.framesReceived / directC.framesReceived)) * 100).toFixed(2));
-  Assertions.assert(bufferedC.integrityVerified, 'Scenario C data corruption detected');
-
-  results['scenarioC_10x8KB'] = {
-    inputChunks: 10,
-    directFrames: directC.framesReceived,
-    bufferedFrames: bufferedC.framesReceived,
-    frameReductionPct: reductionC,
-    directDeliveryDurationMs: Number(directC.deliveryDurationMs.toFixed(2)),
-    bufferedDeliveryDurationMs: Number(bufferedC.deliveryDurationMs.toFixed(2)),
-    integrityVerified: bufferedC.integrityVerified
-  };
-  console.log(`  Direct:   ${directC.framesReceived} WS frames in ${directC.deliveryDurationMs.toFixed(2)} ms`);
-  console.log(`  Buffered: ${bufferedC.framesReceived} WS frames in ${bufferedC.deliveryDurationMs.toFixed(2)} ms (${reductionC}% frame reduction)`);
-  console.log(`  Integrity: ${bufferedC.integrityVerified ? '100% BIT-FOR-BIT MATCH' : 'FAIL'}`);
+  const resC = await runScenarioTrials(chunksC);
+  results['scenarioC_10x8KB'] = { inputChunks: 10, ...resC };
+  console.log(`  Direct:   ${resC.directFrames} WS frames in ${resC.directDeliveryDurationMs} ms`);
+  console.log(`  Buffered: ${resC.bufferedFrames} WS frames in ${resC.bufferedDeliveryDurationMs} ms (${resC.frameReductionPct}% frame reduction)`);
+  console.log(`  Integrity: 100% BIT-FOR-BIT MATCH`);
 
   // Workload D: Mixed Terminal Output (alternating 32B and 4KB chunks, 100 chunks)
-  BenchmarkLogger.section('Scenario D: Mixed Escapes & Output (100 alternating chunks = 206.4 KB)');
+  BenchmarkLogger.section(`Scenario D: Mixed Escapes & Output (100 alternating chunks = 206.4 KB, n=${scenarioTrials})`);
   const chunksD = Array.from({ length: 100 }, (_, i) => i % 2 === 0 ? Buffer.alloc(32, 27) : Buffer.alloc(4096, 65));
-
-  const directD = await runWorkload(chunksD, false);
-  const bufferedD = await runWorkload(chunksD, true);
-  const reductionD = Number(((1 - (bufferedD.framesReceived / directD.framesReceived)) * 100).toFixed(2));
-  Assertions.assert(bufferedD.integrityVerified, 'Scenario D data corruption detected');
-
-  results['scenarioD_mixed'] = {
-    inputChunks: 100,
-    directFrames: directD.framesReceived,
-    bufferedFrames: bufferedD.framesReceived,
-    frameReductionPct: reductionD,
-    directDeliveryDurationMs: Number(directD.deliveryDurationMs.toFixed(2)),
-    bufferedDeliveryDurationMs: Number(bufferedD.deliveryDurationMs.toFixed(2)),
-    integrityVerified: bufferedD.integrityVerified
-  };
-  console.log(`  Direct:   ${directD.framesReceived} WS frames in ${directD.deliveryDurationMs.toFixed(2)} ms`);
-  console.log(`  Buffered: ${bufferedD.framesReceived} WS frames in ${bufferedD.deliveryDurationMs.toFixed(2)} ms (${reductionD}% frame reduction)`);
-  console.log(`  Integrity: ${bufferedD.integrityVerified ? '100% BIT-FOR-BIT MATCH' : 'FAIL'}`);
+  const resD = await runScenarioTrials(chunksD);
+  results['scenarioD_mixed'] = { inputChunks: 100, ...resD };
+  console.log(`  Direct:   ${resD.directFrames} WS frames in ${resD.directDeliveryDurationMs} ms`);
+  console.log(`  Buffered: ${resD.bufferedFrames} WS frames in ${resD.bufferedDeliveryDurationMs} ms (${resD.frameReductionPct}% frame reduction)`);
+  console.log(`  Integrity: 100% BIT-FOR-BIT MATCH`);
 
   // =========================================================================
   // Scenario E: Backpressure Throttling & Socket Drain Delivery Test

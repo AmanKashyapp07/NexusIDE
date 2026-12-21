@@ -1,11 +1,11 @@
 {
   "benchmark": "PostgreSQL Persistence Engine",
   "tier": "Tier B (PostgreSQL Infrastructure Benchmark: Direct SQL with Dedicated Pool)",
-  "timestamp": "2026-12-19T13:01:00.414Z",
-  "gitSha": "86ba720",
+  "timestamp": "2026-12-21T16:55:35.874Z",
+  "gitSha": "524d699",
   "mode": "full",
   "environment": {
-    "timestamp": "2026-12-19T13:01:00.165Z",
+    "timestamp": "2026-12-21T16:55:35.629Z",
     "os": {
       "platform": "darwin",
       "release": "27.2.0",
@@ -13,7 +13,7 @@
       "cpus": 10,
       "cpuModel": "Apple M4",
       "totalMemoryGb": 16,
-      "freeMemoryGb": 0.16
+      "freeMemoryGb": 0.29
     },
     "runtime": {
       "node": "v20.20.0",
@@ -25,8 +25,8 @@
         "available": true,
         "version": "29.9.3",
         "socket": "/Users/amankashyap/.docker/run/docker.sock",
-        "containers": 1,
-        "images": 1
+        "containers": 128,
+        "images": 2
       },
       "redis": {
         "available": true,
@@ -48,115 +48,115 @@
   "results": {
     "pingLatency": {
       "n": 500,
-      "min": 0.031291,
-      "max": 0.443292,
-      "mean": 0.068673,
-      "median": 0.068292,
-      "q25": 0.049209,
-      "q75": 0.077375,
-      "iqr": 0.028166,
-      "p95": 0.101292,
-      "p99": 0.178042,
-      "stddev": 0.029547,
-      "opsPerSec": 14643
+      "min": 0.033375,
+      "max": 0.22975,
+      "mean": 0.07039,
+      "median": 0.066812,
+      "q25": 0.060875,
+      "q75": 0.078583,
+      "iqr": 0.017708,
+      "p95": 0.110458,
+      "p99": 0.15375,
+      "stddev": 0.022407,
+      "opsPerSec": 14967
     },
     "singleRowInsert": {
       "n": 500,
-      "min": 0.080416,
-      "max": 0.979375,
-      "mean": 0.103626,
-      "median": 0.095917,
-      "q25": 0.09225,
-      "q75": 0.101417,
-      "iqr": 0.009167,
-      "p95": 0.128083,
-      "p99": 0.250834,
-      "stddev": 0.051088,
-      "opsPerSec": 10426
+      "min": 0.084083,
+      "max": 0.916167,
+      "mean": 0.112532,
+      "median": 0.103688,
+      "q25": 0.099125,
+      "q75": 0.10775,
+      "iqr": 0.008625,
+      "p95": 0.151292,
+      "p99": 0.27625,
+      "stddev": 0.056685,
+      "opsPerSec": 9644
     },
     "batchInserts": {
       "10": {
         "batchSize": 10,
         "batchStats": {
           "n": 50,
-          "min": 0.107375,
-          "max": 0.349,
-          "mean": 0.148539,
-          "median": 0.12298,
-          "q25": 0.115292,
-          "q75": 0.134666,
-          "iqr": 0.019374,
-          "p95": 0.329583,
-          "p99": 0.349,
+          "min": 0.115625,
+          "max": 0.311416,
+          "mean": 0.162588,
+          "median": 0.135687,
+          "q25": 0.128291,
+          "q75": 0.162167,
+          "iqr": 0.033876,
+          "p95": 0.2905,
+          "p99": 0.311416,
           "p99SampleWarning": "Sample size n=50 insufficient for distinct p99 (floor(n*0.99)=49 selects max observation; requires n>=101)",
-          "stddev": 0.064191,
-          "opsPerSec": 8131
+          "stddev": 0.056915,
+          "opsPerSec": 7370
         },
-        "perUpdateMedianMs": 0.012298,
-        "effectiveThroughputRowsPerSec": 81314
+        "perUpdateMedianMs": 0.013569,
+        "effectiveThroughputRowsPerSec": 73699
       },
       "50": {
         "batchSize": 50,
         "batchStats": {
           "n": 50,
-          "min": 0.163334,
-          "max": 0.441208,
-          "mean": 0.266572,
-          "median": 0.249146,
-          "q25": 0.183,
-          "q75": 0.336791,
-          "iqr": 0.153791,
-          "p95": 0.409041,
-          "p99": 0.441208,
+          "min": 0.192,
+          "max": 0.502625,
+          "mean": 0.305099,
+          "median": 0.329396,
+          "q25": 0.2195,
+          "q75": 0.364166,
+          "iqr": 0.144666,
+          "p95": 0.447416,
+          "p99": 0.502625,
           "p99SampleWarning": "Sample size n=50 insufficient for distinct p99 (floor(n*0.99)=49 selects max observation; requires n>=101)",
-          "stddev": 0.084195,
-          "opsPerSec": 4014
+          "stddev": 0.085416,
+          "opsPerSec": 3036
         },
-        "perUpdateMedianMs": 0.004983,
-        "effectiveThroughputRowsPerSec": 200686
+        "perUpdateMedianMs": 0.006588,
+        "effectiveThroughputRowsPerSec": 151793
       },
       "100": {
         "batchSize": 100,
         "batchStats": {
           "n": 50,
-          "min": 0.222125,
-          "max": 0.579167,
-          "mean": 0.326166,
-          "median": 0.285708,
-          "q25": 0.240625,
-          "q75": 0.394584,
-          "iqr": 0.153959,
-          "p95": 0.461083,
-          "p99": 0.579167,
+          "min": 0.262,
+          "max": 0.565917,
+          "mean": 0.377657,
+          "median": 0.33325,
+          "q25": 0.293375,
+          "q75": 0.463667,
+          "iqr": 0.170292,
+          "p95": 0.5225,
+          "p99": 0.565917,
           "p99SampleWarning": "Sample size n=50 insufficient for distinct p99 (floor(n*0.99)=49 selects max observation; requires n>=101)",
-          "stddev": 0.092719,
-          "opsPerSec": 3500
+          "stddev": 0.093467,
+          "opsPerSec": 3001
         },
-        "perUpdateMedianMs": 0.002857,
-        "effectiveThroughputRowsPerSec": 350008
+        "perUpdateMedianMs": 0.003332,
+        "effectiveThroughputRowsPerSec": 300075
       }
     },
     "concurrentWrites": {
       "concurrentWorkers": 5,
       "updatesPerWorker": 100,
       "totalWrites": 500,
-      "totalDurationMs": 19.07,
-      "burstThroughputRowsPerSec": 26217
+      "totalDurationMs": 19.96,
+      "burstThroughputRowsPerSec": 25044
     },
     "stateReplayRead": {
       "n": 100,
-      "min": 0.387417,
-      "max": 1.487333,
-      "mean": 0.475901,
-      "median": 0.420771,
-      "q25": 0.408333,
-      "q75": 0.446375,
-      "iqr": 0.038042,
-      "p95": 0.695417,
-      "p99": 1.487333,
+      "min": 0.218083,
+      "max": 1.568917,
+      "mean": 0.281059,
+      "median": 0.237916,
+      "q25": 0.23025,
+      "q75": 0.24925,
+      "iqr": 0.019,
+      "p95": 0.336958,
+      "p99": 1.568917,
       "p99SampleWarning": "Sample size n=100 insufficient for distinct p99 (floor(n*0.99)=99 selects max observation; requires n>=101)",
-      "stddev": 0.186078,
-      "opsPerSec": 2377
+      "stddev": 0.217886,
+      "opsPerSec": 4203
     }
   },
   "warnings": [

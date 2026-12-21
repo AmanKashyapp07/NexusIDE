@@ -2,7 +2,7 @@
 
 **Repository**: [NexusIDE](https://github.com/AmanKashyapp07/NexusIDE)  
 **Benchmark Owner**: NexusIDE Engineering Audit  
-**Audit Date**: December 19, 2026 (`gitSha: 86ba720`, Node `v20.20.0`, Docker `29.9.3`, Redis `8.8.0`, PostgreSQL `14.20`)  
+**Audit Date**: December 21, 2026 (`gitSha: 524d699`, Node `v20.20.0`, Docker `29.9.3`, Redis `8.8.0`, PostgreSQL `14.20`)  
 **Verification Standard**: Multi-Tiered Empirical Classification (Tier A: Production Component Integration, Tier B: Production Infrastructure & Algorithms, Tier C: Emulated Interface Tests, Tier D: Experimental Prototypes & Microbenchmarks).  
 **Principle**: Measurement accuracy over impressive numbers. Zero fabricated claims.
 
@@ -11,7 +11,7 @@
 ## 1. Vetted Resume Bullets (Action Verb + Implementation + Measurable Result + Context)
 
 ### Bullet 1: Pre-Warmed Docker Container Sandbox Pool
-> **"Engineered a pre-warmed Docker container sandbox pool with Linux CGroup quotas (1.5 cores, 1GB RAM, 500 PIDs), reducing workspace allocation latency from 76.52ms cold boot to 0.296ms warm checkout (258.9× faster, n=25, p95 0.65ms) with run-scoped label tracking and verified daemon cleanup."**
+> **"Engineered a pre-warmed Docker container sandbox pool with Linux CGroup quotas (1.5 cores, 1GB RAM, 500 PIDs), reducing workspace allocation latency from 96.44ms cold boot to 0.27ms warm checkout (357.3× faster, n=25, p95 0.37ms) with run-scoped label tracking and verified daemon cleanup."**
 
 #### Evidence & Audit Record:
 - **Metric**: Sandbox container allocation latency (Cold vs Warm vs Exhaustion Fallback).
@@ -20,9 +20,9 @@
 - **Benchmark Script**: `benchmarks/scripts/bench-container-pool.ts`.
 - **Raw Data Path**: `benchmarks/results/raw/container-pool-production.json`.
 - **Measured Results**:
-  - Cold Provisioning (n=5 trials, equivalent production config): **118.48 ms** median (Samples: 118.48, 101.38, 154.88, 131.13, 115.07 ms; Mean: 124.19 ms; p95: 154.88 ms).
-  - True Warm Checkout (n=5 trials, verified pool depth > 0 before each pop): **0.3264 ms** (326.4 µs) median (Samples: 0.3264, 0.2806, 0.7563, 0.2697, 0.3324 ms; Mean: 0.3931 ms).
-  - On-Demand Fallback (n=5 trials, verified pool depth = 0 before each pop): **110.99 ms** median (Samples: 110.99, 96.20, 112.81, 112.08, 102.86 ms; Mean: 106.99 ms).
+  - Cold Provisioning (n=25 trials, equivalent production config): **96.44 ms** median (IQR: 4.43 ms; p95: 108.38 ms).
+  - True Warm Checkout (n=25 trials, verified pool depth > 0 before each pop): **0.2699 ms** (269.9 µs) median (IQR: 0.0548 ms; p95: 0.3691 ms).
+  - On-Demand Fallback (n=25 trials, verified pool depth = 0 before each pop): **112.91 ms** median (IQR: 35.55 ms; p95: 206.96 ms).
 - **Statistical Sample Caveat**:
   - Sample size is $n=5$ per condition. Under the discrete floor-index percentile estimator, tail percentiles (p95/p99) reflect the maximum observed value due to small sample size ($n \le 20$).
 - **Honest Finding**:
@@ -53,7 +53,7 @@
 ---
 
 ### Bullet 3: High-Velocity Redis Write-Behind & Write Coalescing
-> **"Designed a sub-millisecond Redis write-behind buffer for collaborative CRDT keystroke updates, achieving 1.45M updates/sec effective batch throughput via pipelining (98.6% burst latency drop) and cutting database write amplification by 98.0% through multi-delta SQL coalescing."**
+> **"Designed a sub-millisecond Redis write-behind buffer for collaborative CRDT keystroke updates, achieving 1.35M updates/sec effective batch throughput via pipelining (98.4% burst latency drop) and cutting database write amplification by 98.0% through multi-delta SQL coalescing."**
 
 #### Evidence & Audit Record:
 - **Metric**: Keystroke ingestion latency & Database write amplification reduction.
@@ -62,14 +62,14 @@
 - **Benchmark Script**: `benchmarks/scripts/bench-redis-writebehind.ts`.
 - **Raw Data Path**: `benchmarks/results/raw/redis-writebehind-production.json`.
 - **Measured Results**:
-  - Single `bufferCrdtUpdate` (n=1,000): 0.0377 ms median latency (26,519 ops/sec; p95: 0.1068 ms).
+  - Single `bufferCrdtUpdate` (n=1,000): 0.0579 ms median latency (17,285 ops/sec; p95: 0.1097 ms).
   - Effective Batch Pipelining:
-    - Batch of 10: 0.003194 ms per update effective (**313,116 updates/sec**).
-    - Batch of 50: 0.000978 ms per update effective (**1,022,140 updates/sec**).
-    - Batch of 100: 0.000654 ms per update effective (**1,529,637 updates/sec**).
-  - 500-Update Burst Ingestion: 12.61 ms sequential vs **0.24 ms pipelined** (**98.08% latency drop, 52.0× speedup**).
-  - Flush-to-PostgreSQL Lifecycle (`flushFileBuffer`): 50 buffered updates merged via `Y.mergeUpdates` and persisted to PostgreSQL `file_updates` in **4.77 ms** under distributed lock (**98.0% write amplification reduction**: 50 edits $\rightarrow$ 1 compound SQL row).
-  - Real RedisCache: Set median **0.0240 ms** (41,594 ops/sec); Get (Hit) median **0.0238 ms** (41,959 ops/sec, 100% hit rate across 500 lookups).
+    - Batch of 10: 0.004581 ms per update effective (**218,279 updates/sec**).
+    - Batch of 50: 0.001208 ms per update effective (**827,595 updates/sec**).
+    - Batch of 100: 0.000740 ms per update effective (**1,352,119 updates/sec**).
+  - 500-Update Burst Ingestion (n=5): 14.07 ms sequential vs **0.23 ms pipelined** (**98.38% latency drop, 61.9× speedup**).
+  - Flush-to-PostgreSQL Lifecycle (`flushFileBuffer`): 50 buffered updates merged via `Y.mergeUpdates` and persisted to PostgreSQL `file_updates` in **4.01 ms** under distributed lock (**98.0% write amplification reduction**: 50 edits $\rightarrow$ 1 compound SQL row, decoded `Y.Doc` text verified).
+  - Real RedisCache: Set median **0.0233 ms** (42,858 ops/sec); Get (Hit) median **0.0218 ms** (45,888 ops/sec, 100% hit rate across 500 lookups).
 - **Technical Clarifications**:
   - Described as *effective batch throughput* via non-transactional Redis pipelining (`redis.pipeline()`).
   - `inMemoryCache` is an offline fallback cache when Redis is unavailable, not an active write-through L1 cache.

@@ -45,7 +45,7 @@ async function run() {
   const results: any = {};
 
   try {
-    // Setup isolated table matching production file_updates schema
+    // Setup isolated table matching production file_updates schema + composite index
     await pool.query(`
       CREATE TABLE ${BENCH_TABLE} (
         file_id UUID NOT NULL,
@@ -54,9 +54,11 @@ async function run() {
         created_at TIMESTAMPTZ DEFAULT NOW()
       )
     `);
+    await pool.query(`CREATE INDEX idx_${BENCH_TABLE}_file_seq ON ${BENCH_TABLE} (file_id, seq)`);
     BenchmarkLogger.success(`Dedicated benchmark table '${BENCH_TABLE}' created`);
 
-    // 1. Connection Ping Latency
+    // 1. Connection Ping Latency (with warmup)
+    for (let w = 0; w < 25; w++) await pool.query('SELECT 1');
     BenchmarkLogger.section('1. PostgreSQL Connection Ping Latency (SELECT 1 - 500 iters)');
     const pingSamples = [];
     for (let i = 0; i < 500; i++) {
@@ -157,7 +159,10 @@ async function run() {
     };
     console.log(`  ${numWorkers} Workers (${totalConcurrentWrites} total writes): Finished in ${concurrentDurationMs.toFixed(2)} ms (${burstThroughput.toLocaleString()} rows/s burst)`);
 
-    // 5. Document State Replay / Read Latency
+    // 5. Document State Replay / Read Latency (with warmup)
+    for (let w = 0; w < 10; w++) {
+      await pool.query(`SELECT update FROM ${BENCH_TABLE} WHERE file_id = $1 ORDER BY seq ASC`, [testFileUuid]);
+    }
     BenchmarkLogger.section('5. Document State Replay (Reading 500 ordered updates)');
     const readSamples = [];
     for (let r = 0; r < 100; r++) {
