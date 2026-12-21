@@ -1,6 +1,7 @@
 import dotenv from 'dotenv';
 dotenv.config();
 import { Pool } from 'pg';
+import { logDebug, logError, logWarn } from './services/logger.service.js';
 
 let pool: Pool | null = null;
 
@@ -12,8 +13,9 @@ export async function ensureDatabaseIndexes(targetPool: Pool): Promise<void> {
          CREATE INDEX IF NOT EXISTS idx_file_updates_ordered ON file_updates (file_id, seq ASC);
          CREATE INDEX IF NOT EXISTS idx_collab_auth ON workspace_collaborators (workspace_id, user_id);
       `);
-   } catch {
-      // Indexes may already exist or table created concurrently
+   } catch (err: unknown) {
+      // Indexes may already exist or table may not be initialized yet in lightweight tests
+      logDebug('[DB Pool]', 'ensureDatabaseIndexes skipped:', err instanceof Error ? err.message : String(err));
    }
 }
 
@@ -32,19 +34,21 @@ export function getPool(): Pool {
       });
 
       pool.on('error', (err: Error) => {
-         console.error('[DB Pool] Unexpected error:', err);
+         logError('[DB Pool]', 'Unexpected error:', err);
       });
 
       if (process.env.DEBUG_DB === 'true') {
          pool.on('connect', () => {
-            console.log('[DB Pool] Client connection established');
+            logDebug('[DB Pool]', 'Client connection established');
          });
          pool.on('remove', () => {
-            console.log('[DB Pool] Client connection removed');
+            logDebug('[DB Pool]', 'Client connection removed');
          });
       }
 
-      ensureDatabaseIndexes(pool).catch(() => {});
+      ensureDatabaseIndexes(pool).catch((err: unknown) => {
+         logWarn('[DB Pool]', 'Deferred index creation failed:', err instanceof Error ? err.message : String(err));
+      });
    }
    return pool;
 }

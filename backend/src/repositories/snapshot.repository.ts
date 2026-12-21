@@ -2,6 +2,14 @@ import crypto from 'crypto';
 import { getPool } from '../db.js';
 import type { PoolClient } from 'pg';
 import { CASService } from '../services/cas.service.js';
+import { logCatch, logWarn } from '../services/logger.service.js';
+
+interface StoredTreeEntry {
+   path: string;
+   hash: string;
+   language?: string | null;
+   sizeBytes?: number;
+}
 
 export interface SnapshotEntity {
    id: string;
@@ -17,7 +25,7 @@ export interface SnapshotFileEntity {
    path: string;
    content: string | null;
    language: string | null;
-   size_bytes?: number;
+   size_bytes?: number | undefined;
 }
 
 export class SnapshotRepository {
@@ -72,7 +80,9 @@ export class SnapshotRepository {
                   const ytext = ydoc.getText('monaco').toString();
                   if (ytext) content = ytext;
                   ydoc.destroy();
-               } catch {}
+               } catch (decodeErr: unknown) {
+                  logWarn('[SnapshotRepo]', `Yjs decode skipped for file ${r.id}:`, decodeErr instanceof Error ? decodeErr.message : String(decodeErr));
+               }
             }
             return {
                path: r.path,
@@ -89,13 +99,12 @@ export class SnapshotRepository {
          // A single unnest query is 1 round-trip regardless of file count, cutting latency ~8×.
          if (blobsToInsert.length > 0) {
             await runner.query(
-               `INSERT INTO git_blobs (hash, data, content, size_bytes)
-                SELECT unnest($1::text[]), unnest($2::bytea[]), unnest($3::text[]), unnest($4::int[])
+               `INSERT INTO git_blobs (hash, data, size_bytes)
+                SELECT unnest($1::text[]), unnest($2::bytea[]), unnest($3::int[])
                 ON CONFLICT (hash) DO NOTHING`,
                [
                   blobsToInsert.map(b => b.hash),
                   blobsToInsert.map(b => Buffer.from(b.content)),
-                  blobsToInsert.map(b => b.content),
                   blobsToInsert.map(b => b.sizeBytes),
                ]
             );
@@ -146,7 +155,7 @@ export class SnapshotRepository {
          if (shouldManageTx) await runner.query('COMMIT');
          return commitRes.rows[0]!;
       } catch (err) {
-         if (shouldManageTx) await runner.query('ROLLBACK').catch(() => {});
+         if (shouldManageTx) await runner.query('ROLLBACK').catch(logCatch('[SnapshotRepo] Rollback skipped:'));
          throw err;
       } finally {
          if (shouldManageTx) runner.release();
@@ -164,7 +173,7 @@ export class SnapshotRepository {
          if (shouldManageTx) await runner.query('BEGIN');
 
          // 1. Fetch Commit and Tree from git_commits
-         const treeRes = await runner.query<{ entries: any[] }>(
+         const treeRes = await runner.query<{ entries: StoredTreeEntry[] }>(
             `SELECT t.entries 
              FROM git_commits c 
              JOIN git_trees t ON c.root_tree_hash = t.hash 
@@ -172,19 +181,19 @@ export class SnapshotRepository {
             [commitId, workspaceId]
          );
 
-         let entries: any[] = [];
+         let entries: StoredTreeEntry[] = [];
          const blobMap = new Map<string, string>();
 
          if (treeRes.rows.length > 0) {
             entries = treeRes.rows[0]!.entries;
-            const blobHashes = entries.map((e: any) => e.hash);
+            const blobHashes = entries.map((e) => e.hash);
             if (blobHashes.length > 0) {
-               const blobsRes = await runner.query<{ hash: string; content: string }>(
-                  `SELECT hash, content FROM git_blobs WHERE hash = ANY($1)`,
+               const blobsRes = await runner.query<{ hash: string; data: Buffer | null; content: string | null }>(
+                  `SELECT hash, data, content FROM git_blobs WHERE hash = ANY($1)`,
                   [blobHashes]
                );
                for (const r of blobsRes.rows) {
-                  blobMap.set(r.hash, r.content);
+                  blobMap.set(r.hash, r.data ? Buffer.from(r.data).toString('utf8') : (r.content ?? ''));
                }
             }
          } else {
@@ -206,7 +215,7 @@ export class SnapshotRepository {
          if (shouldManageTx) await runner.query('COMMIT');
          return { success: true, restoredFiles: entries.length, entries, blobMap };
       } catch (err) {
-         if (shouldManageTx) await runner.query('ROLLBACK').catch(() => {});
+         if (shouldManageTx) await runner.query('ROLLBACK').catch(logCatch('[SnapshotRepo] Rollback skipped:'));
          throw err;
       } finally {
          if (shouldManageTx) runner.release();
@@ -280,7 +289,7 @@ export class SnapshotRepository {
       const runner = client || getPool();
 
       // 1. Try git_commits + git_trees + git_blobs
-      const treeRes = await runner.query<{ entries: any[] }>(
+      const treeRes = await runner.query<{ entries: StoredTreeEntry[] }>(
          `SELECT t.entries 
           FROM git_commits c 
           JOIN git_trees t ON c.root_tree_hash = t.hash 
@@ -290,20 +299,20 @@ export class SnapshotRepository {
 
       if (treeRes.rows.length > 0) {
          const entries = treeRes.rows[0]!.entries;
-         const blobHashes = entries.map((e: any) => e.hash);
+         const blobHashes = entries.map((e) => e.hash);
          
          const blobMap = new Map<string, string>();
          if (blobHashes.length > 0) {
-            const blobsRes = await runner.query<{ hash: string; content: string }>(
-               `SELECT hash, content FROM git_blobs WHERE hash = ANY($1)`,
+            const blobsRes = await runner.query<{ hash: string; data: Buffer | null; content: string | null }>(
+               `SELECT hash, data, content FROM git_blobs WHERE hash = ANY($1)`,
                [blobHashes]
             );
             for (const r of blobsRes.rows) {
-               blobMap.set(r.hash, r.content);
+               blobMap.set(r.hash, r.data ? Buffer.from(r.data).toString('utf8') : (r.content ?? ''));
             }
          }
 
-         return entries.map((e: any) => ({
+         return entries.map((e): SnapshotFileEntity => ({
             path: e.path,
             content: blobMap.get(e.hash) ?? '',
             language: e.language || null,

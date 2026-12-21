@@ -21,12 +21,13 @@ import workspaceRoutes from './routes/workspace.js';
 import authRoutes from './routes/auth.js';
 import metricsRoutes from './routes/metrics.routes.js';
 import { requireAuth } from './middleware/auth.js';
+import { errorHandler } from './middleware/errorHandler.js';
 import { setIO } from './socket.js';
 import { getPool } from './db.js';
 import { warmPoolManager } from './sandbox/pool.js';
 import { cleanupAllWorkspaceContainers } from './sandbox/workspaceContainer.js';
 import { getDocsMap } from './docsRegistry.js';
-import { log } from './services/logger.service.js';
+import { log, logError, logWarn } from './services/logger.service.js';
 import { setupSocketPresenceHandlers } from './services/socketPresence.service.js';
 import { setupWebSocketServer } from './services/websocketServer.service.js';
 import { initializeRedisCollaborationMesh } from './services/redisAdapter.service.js';
@@ -87,6 +88,9 @@ app.use(['/auth', '/api/auth', '/ide/api/auth'], authRoutes);
 app.use(['/workspace', '/api/workspace', '/ide/api/workspace'], requireAuth, workspaceRoutes);
 app.use(['/metrics', '/api/metrics', '/ide/api/metrics'], metricsRoutes);
 
+// Centralized Express error handler (must follow route registrations)
+app.use(errorHandler);
+
 // =============================================================================
 // HTTP & WEBSOCKET SERVER CREATION & ROUTING SETUP
 // =============================================================================
@@ -116,8 +120,9 @@ io.use((socket, next) => {
    try {
       socket.data.user = jwt.verify(socket.handshake.auth.token as string, getJwtSecret());
       next();
-   } catch { 
-      next(new Error('Auth error')); 
+   } catch (err: unknown) {
+      logWarn('[SocketIO Auth]', 'Rejected connection:', err instanceof Error ? err.message : String(err));
+      next(new Error('Auth error'));
    }
 });
 
@@ -155,9 +160,13 @@ if (process.env.NODE_ENV !== 'test') {
       }
 
       if (featureFlags.enableWarmPool) {
-         warmPoolManager.initializePools().catch(() => {});
+         warmPoolManager.initializePools().catch((err: unknown) => {
+            logWarn('[BOOT]', 'Warm pool initialization failed:', err instanceof Error ? err.message : String(err));
+         });
       } else {
-         warmPoolManager.cleanupOrphanedContainers().catch(() => {});
+         warmPoolManager.cleanupOrphanedContainers().catch((err: unknown) => {
+            logWarn('[BOOT]', 'Orphan container cleanup skipped:', err instanceof Error ? err.message : String(err));
+         });
          log('🚀 BOOT', '⏭️  [WarmPool] Skipped eager pool pre-warming (DEMO_LIGHT=true)');
       }
 
@@ -175,14 +184,16 @@ const gracefulShutdown = async (): Promise<void> => {
          crdtWriteBehindService.stopWriteBehindWorker();
       }
       await Promise.all([
-         featureFlags.workerMode !== 'api' ? crdtWriteBehindService.flushAllDirtyBuffers().catch(() => {}) : Promise.resolve(),
-         warmPoolManager.cleanup().catch(() => {}),
-         cleanupAllWorkspaceContainers().catch(() => {})
+         featureFlags.workerMode !== 'api'
+            ? crdtWriteBehindService.flushAllDirtyBuffers().catch((err: unknown) => logError('[Shutdown]', 'Write-behind flush failed:', err instanceof Error ? err.message : String(err)))
+            : Promise.resolve(),
+         warmPoolManager.cleanup().catch((err: unknown) => logError('[Shutdown]', 'Warm pool cleanup failed:', err instanceof Error ? err.message : String(err))),
+         cleanupAllWorkspaceContainers().catch((err: unknown) => logError('[Shutdown]', 'Workspace container cleanup failed:', err instanceof Error ? err.message : String(err)))
       ]);
       process.exit(0);
    }
 };
-process.on('SIGINT', () => { gracefulShutdown().catch(() => {}); });
-process.on('SIGTERM', () => { gracefulShutdown().catch(() => {}); });
+process.on('SIGINT', () => { gracefulShutdown().catch((err: unknown) => logError('[Shutdown]', 'SIGINT failure:', err instanceof Error ? err.message : String(err))); });
+process.on('SIGTERM', () => { gracefulShutdown().catch((err: unknown) => logError('[Shutdown]', 'SIGTERM failure:', err instanceof Error ? err.message : String(err))); });
 
 export { app, server, docs };

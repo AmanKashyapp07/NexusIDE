@@ -12,6 +12,7 @@ import { execSync } from 'child_process';
 import * as net from 'net';
 import type { WarmContainer } from '../types/sandbox.types.js';
 import { featureFlags } from '../config/featureFlags.js';
+import { logDebug, logError, logInfo, logWarn } from '../services/logger.service.js';
 
 export type { WarmContainer } from '../types/sandbox.types.js';
 
@@ -49,6 +50,7 @@ function getFreePort(): Promise<number> {
 const isDemoMode = process.env.DEMO_MODE === 'true' || process.env.NODE_ENV !== 'production';
 const TERMINAL_POOL_MIN = 1;
 const TERMINAL_POOL_MAX = isDemoMode ? 2 : 5;
+const MAX_ACTIVE_TERMINAL_CONTAINERS = Math.max(1, Number(process.env.MAX_SANDBOX_CONTAINERS || 50));
 let TERMINAL_POOL_SIZE = isDemoMode ? 1 : 2;
 
 const TERMINAL_IMAGE = 'sandbox-dev-env:latest';
@@ -65,9 +67,9 @@ class WarmPoolManager {
    private async ensureTerminalImageExists(): Promise<void> {
       try {
          await docker.getImage(TERMINAL_IMAGE).inspect();
-         console.log('[WarmPool] Terminal image ready.');
+         logInfo('[WarmPool]', 'Terminal image ready.');
       } catch {
-         console.log('[WarmPool] Building terminal image...');
+         logInfo('[WarmPool]', 'Building terminal image...');
          const dockerfileContent = `FROM alpine:3.20
 RUN apk add --no-cache nodejs npm python3 py3-pip g++ gcc make libc-dev git curl bash tree jq zip unzip sqlite py3-numpy py3-pandas py3-requests py3-scipy py3-scikit-learn py3-matplotlib py3-beautifulsoup4
 RUN npm install -g typescript typescript-language-server pyright lodash axios express moment uuid chalk tailwindcss @tailwindcss/cli ts-node nodemon dotenv cors
@@ -91,19 +93,19 @@ WORKDIR /app
    public async initializePools(): Promise<void> {
       try {
          await docker.ping();
-      } catch {
-         console.log('[WarmPool] Docker daemon not reachable. Sandboxed terminals will initialize on-demand when Docker starts.');
+      } catch (pingErr: unknown) {
+         logWarn('[WarmPool]', 'Docker daemon not reachable; sandboxes will initialize on-demand.', pingErr instanceof Error ? pingErr.message : String(pingErr));
          return;
       }
 
-      console.log('[WarmPool] Initializing warm pools...');
+      logInfo('[WarmPool]', 'Initializing warm pools...');
       try {
          await this.cleanupOrphanedContainers();
          await this.ensureTerminalImageExists();
          await this.fillTerminalPool();
-         console.log('[WarmPool] All pools initialized.');
+         logInfo('[WarmPool]', 'All pools initialized.');
       } catch (err) {
-         console.warn('[WarmPool] Pool initialization deferred:', err instanceof Error ? err.message : String(err));
+         logWarn('[WarmPool]', 'Pool initialization deferred:', err instanceof Error ? err.message : String(err));
       }
    }
 
@@ -126,13 +128,16 @@ WORKDIR /app
             try {
                await docker.getContainer(info.Id).remove({ force: true });
                removed++;
-            } catch {}
+            } catch (removeErr: unknown) {
+               logDebug('[WarmPool]', `Skipped container ${info.Id.slice(0, 12)} during orphan reap`, removeErr instanceof Error ? removeErr.message : String(removeErr));
+            }
          }
          if (removed > 0) {
-            console.log(`[WarmPool] Reaped ${removed} orphaned managed container(s) on boot.`);
+            logInfo('[WarmPool]', `Reaped ${removed} orphaned managed container(s) on boot.`);
          }
          return removed;
-      } catch {
+      } catch (listErr: unknown) {
+         logDebug('[WarmPool]', 'Orphan container scan failed', listErr instanceof Error ? listErr.message : String(listErr));
          return 0;
       }
    }
@@ -141,6 +146,9 @@ WORKDIR /app
    // WHY: Reduces workspace container provisioning time from ~3.5s to <50ms.
    // INTERVIEW NOTES: Single-flight replenishment ensures background filling doesn't block the caller thread.
    public async popTerminalContainer(): Promise<WarmContainer> {
+      if (this.activeTerminalSessions >= MAX_ACTIVE_TERMINAL_CONTAINERS) {
+         throw new Error(`Sandbox container capacity cap reached (${MAX_ACTIVE_TERMINAL_CONTAINERS} active sessions)`);
+      }
       this.activeTerminalSessions++;
       if (featureFlags.enableWarmPool) {
          this.adjustTerminalPoolSize();
@@ -150,11 +158,16 @@ WORKDIR /app
          if (featureFlags.enableWarmPool) {
             console.warn('[WarmPool] Terminal pool empty. Creating on-demand.');
          }
-         const container = await this.createTerminalContainer();
-         if (featureFlags.enableWarmPool) {
-            this.fillTerminalPool().catch((err: Error) => console.error('[WarmPool] Refill failed:', err.message));
+         try {
+            const container = await this.createTerminalContainer();
+            if (featureFlags.enableWarmPool) {
+               this.fillTerminalPool().catch((err: Error) => console.error('[WarmPool] Refill failed:', err.message));
+            }
+            return container;
+         } catch (err) {
+            this.activeTerminalSessions = Math.max(0, this.activeTerminalSessions - 1);
+            throw err;
          }
-         return container;
       }
 
       const warmContainer = this.terminalPool.shift()!;
@@ -233,6 +246,7 @@ WORKDIR /app
          hostConfig.PidsLimit = 500;
          hostConfig.Tmpfs = { '/tmp': 'rw,exec,size=256m' };
          hostConfig.SecurityOpt = ['no-new-privileges:true'];
+         hostConfig.CapDrop = ['ALL'];
       }
 
       const container = await docker.createContainer({
@@ -258,12 +272,12 @@ WORKDIR /app
 
    // INTENT: Remove all warm pool container instances during server teardown.
    public async cleanup(): Promise<void> {
-      console.log('[WarmPool] Cleaning up...');
+      logInfo('[WarmPool]', 'Cleaning up...');
       while (this.terminalPool.length > 0) {
          const warm = this.terminalPool.shift();
          if (warm) {
             await warm.container.remove({ force: true }).catch((err: unknown) => {
-               console.error(`Remove failed for ${warm.id}:`, err instanceof Error ? err.message : String(err));
+               logError('[WarmPool]', `Remove failed for ${warm.id}:`, err instanceof Error ? err.message : String(err));
             });
          }
       }

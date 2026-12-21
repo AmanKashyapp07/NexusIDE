@@ -41,7 +41,9 @@ class LatencyTelemetryService {
     const markName = `input-${tag}-${++this.markCounter}-${Date.now()}`;
     try {
       performance.mark(markName);
-    } catch {}
+    } catch (err: unknown) {
+      console.debug('[LatencyTelemetry] performance.mark failed:', err);
+    }
     return markName;
   }
 

@@ -120,8 +120,9 @@ export function useCodeEditorSetup({
 
     // Expose for E2E testing
     if (typeof window !== 'undefined') {
-      (window as any).__yjsProvider = wsProvider;
-      (window as any).__yjsDoc = ydoc;
+      const win = window as Window & { __yjsProvider?: WebsocketProvider; __yjsDoc?: Y.Doc; monaco?: typeof Monaco };
+      win.__yjsProvider = wsProvider;
+      win.__yjsDoc = ydoc;
     }
 
     const tryBind = () => {
@@ -131,7 +132,7 @@ export function useCodeEditorSetup({
       if (binding && boundModel === model) return;
 
       const ytext = ydoc.getText('monaco');
-      if (!(wsProvider as any).synced && ytext.length === 0 && typeof model.getValue === 'function' && model.getValue().length > 0) {
+      if (!wsProvider.synced && ytext.length === 0 && typeof model.getValue === 'function' && model.getValue().length > 0) {
         return;
       }
 
@@ -144,7 +145,7 @@ export function useCodeEditorSetup({
         ytext,
         model,
         new Set([editor]),
-        wsProvider.awareness as any
+        wsProvider.awareness as unknown as ConstructorParameters<typeof MonacoBinding>[3]
       );
       boundModel = model;
       const entry = modelCacheRef.current.get(roomName);
@@ -226,13 +227,13 @@ export function useCodeEditorSetup({
       });
     };
 
-    const handleUpdate = (_update: Uint8Array, origin: any) => {
+    const handleUpdate = (_update: Uint8Array, origin: unknown) => {
       if (!isActive || origin !== binding) return;
       callbackRefs.current.onCodeChange?.(editor.getValue());
     };
 
     wsProvider.on('sync', handleSync);
-    wsProvider.on('status', handleStatus as any);
+    wsProvider.on('status', handleStatus);
     wsProvider.awareness.on('change', handleAwareness);
     ydoc.on('update', handleUpdate);
 
@@ -251,14 +252,15 @@ export function useCodeEditorSetup({
       ydocRef.current = null;
 
       if (typeof window !== 'undefined') {
-        delete (window as any).__yjsProvider;
-        delete (window as any).__yjsDoc;
+        const win = window as Window & { __yjsProvider?: WebsocketProvider; __yjsDoc?: Y.Doc };
+        delete win.__yjsProvider;
+        delete win.__yjsDoc;
       }
 
       if (modelDisposable) modelDisposable.dispose();
 
       wsProvider.off('sync', handleSync);
-      wsProvider.off('status', handleStatus as any);
+      wsProvider.off('status', handleStatus);
       wsProvider.awareness.off('change', handleAwareness);
       ydoc.off('update', handleUpdate);
 
@@ -325,7 +327,9 @@ export function useCodeEditorSetup({
   // Monaco Mount Handler
   // ===========================================================================
   const handleEditorDidMount: OnMount = useCallback((editorInstance, monaco) => {
-    if (typeof window !== 'undefined') (window as any).monaco = monaco;
+    if (typeof window !== 'undefined') {
+      (window as Window & { monaco?: typeof Monaco }).monaco = monaco;
+    }
     setEditor(editorInstance);
     setMonacoInstance(monaco as MonacoInstance);
 

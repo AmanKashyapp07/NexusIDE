@@ -3,6 +3,7 @@ import type * as Monaco from 'monaco-editor';
 import * as Y from 'yjs';
 import { fetchFileHistory } from '../api/history';
 import { getNexusToken } from '../lib/tokenStorage';
+import type { AuthorInfo, YTextInternalNode, YTextWithInternalStart } from '../../../shared/contracts';
 
 export interface AwarenessUser { name: string; color: string; id?: string; }
 export type AwarenessState = [number, { user?: AwarenessUser; selection?: { anchor: unknown; head: unknown } }];
@@ -21,7 +22,7 @@ interface UseBlameAnnotationsOptions {
 export function getChronologicalLineBlame(ytext: Y.Text) {
   const lineAuthors = new Map<number, Map<number, number>>();
   let currentLine = 1;
-  let node: any = (ytext as any)._start;
+  let node: YTextInternalNode | null = (ytext as unknown as YTextWithInternalStart)._start ?? null;
 
   while (node !== null) {
     if (!node.deleted) {
@@ -101,7 +102,9 @@ export function useBlameAnnotations({
           setHistoricalAuthorMap(data.authorMap);
         }
       })
-      .catch(() => {});
+      .catch((err: unknown) => {
+        console.debug('[BlameAnnotations] Failed to fetch file history:', err);
+      });
 
     return () => {
       isMounted = false;

@@ -1,6 +1,7 @@
 import { createContext, useContext, type ReactNode } from 'react';
+import type { UserRole } from '../../../shared/contracts';
 
-export type UserRole = 'admin' | 'editor' | 'viewer';
+export type { UserRole };
 export interface WorkspaceUser { username: string; id: string; }
 
 interface WorkspaceContextValue {

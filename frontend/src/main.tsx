@@ -16,7 +16,7 @@ import './index.css';
 import App from './App.tsx';
 
 // Register the worker factory globally BEFORE Monaco initializes.
-(self as any).MonacoEnvironment = {
+(self as unknown as { MonacoEnvironment?: monaco.Environment }).MonacoEnvironment = {
   getWorker(_workerId: string, label: string) {
     switch (label) {
       case 'json':

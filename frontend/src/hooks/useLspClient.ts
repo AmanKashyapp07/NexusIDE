@@ -60,7 +60,9 @@ export function useLspClient({
     lspService.connect().then(() => {
       const syncDisposable = registerDocumentSync(editor, lspService, fileUri, lspLang, docVersionRef);
       if (syncDisposable) disposables.push(syncDisposable);
-    }).catch(() => {});
+    }).catch((err: unknown) => {
+      console.debug('[LspClient] LSP connection failed:', err);
+    });
 
     const removeDiagnostics = registerDiagnosticsHandler(monacoInstance, editor, lspService, filename);
     

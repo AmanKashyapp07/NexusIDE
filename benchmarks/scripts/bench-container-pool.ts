@@ -192,6 +192,7 @@ async function run() {
       warmCheckoutSamples.push(Number(elapsed.toFixed(4)));
       checkedOutWarmContainers.push(warmContainer);
       trackedContainerIds.push(warmContainer.id);
+      warmPoolManager.releaseTerminalContainer();
 
       console.log(`  Warm Trial ${trial + 1} (pool depth was ${poolLengthBefore}): Checked out in ${elapsed.toFixed(4)} ms (ID: ${warmContainer.id.slice(0, 12)})`);
 
@@ -241,6 +242,7 @@ async function run() {
       fallbackSamples.push(Number(elapsed.toFixed(2)));
       checkedOutWarmContainers.push(fallbackContainer);
       trackedContainerIds.push(fallbackContainer.id);
+      warmPoolManager.releaseTerminalContainer();
 
       console.log(`  Fallback Trial ${trial + 1} (verified pool depth: 0): Created fresh container in ${elapsed.toFixed(2)} ms (ID: ${fallbackContainer.id.slice(0, 12)})`);
 
@@ -278,6 +280,40 @@ async function run() {
     console.log(`  • Warm Checkout (n=${trialCount}):      ${warmStats.median.toFixed(4)} ms median`);
     console.log(`  • Measured Speedup: Warm checkout is ${warmVsColdRatio}x faster than cold provisioning (${warmVsColdReductionPct}% latency eliminated).`);
     console.log(`  • Degradation finding: When pool is depleted, allocation falls back to ~${fallbackStats.median.toFixed(0)} ms on-demand container boot without throwing or deadlocking.`);
+
+    // =========================================================================
+    // 5. E2E WORKSPACE READINESS (Warm Checkout + Shell Exec Ready)
+    // =========================================================================
+    BenchmarkLogger.section('5. E2E Workspace Readiness (Checkout + Exec Ready)');
+    const e2eTrials = Math.min(trialCount, 5);
+    const e2eSamples: number[] = [];
+    for (let trial = 0; trial < e2eTrials; trial++) {
+      await waitForReplenishmentComplete(warmPoolManager);
+      const t0 = performance.now();
+      const warm = await warmPoolManager.popTerminalContainer();
+      const exec = await warm.container.exec({
+        Cmd: ['sh', '-c', 'echo ready'],
+        AttachStdout: true,
+        AttachStderr: true
+      });
+      const stream = await exec.start({ hijack: true, stdin: false });
+      await new Promise<void>(resolve => {
+        stream.on('end', () => resolve());
+        stream.resume();
+      });
+      e2eSamples.push(Number((performance.now() - t0).toFixed(2)));
+      trackedContainerIds.push(warm.id);
+      checkedOutWarmContainers.push(warm);
+      warmPoolManager.releaseTerminalContainer();
+      await waitForReplenishmentComplete(warmPoolManager);
+    }
+    const e2eStats = Statistics.summarize(e2eSamples);
+    results['e2eWorkspaceReady'] = {
+      trials: e2eTrials,
+      samplesMs: e2eSamples,
+      stats: e2eStats
+    };
+    console.log(`  E2E Warm Checkout + Shell Exec Ready (n=${e2eTrials}): Median ${e2eStats.median.toFixed(2)} ms | IQR ${e2eStats.iqr.toFixed(2)} ms`);
 
   } finally {
     // Teardown and deterministic cleanup

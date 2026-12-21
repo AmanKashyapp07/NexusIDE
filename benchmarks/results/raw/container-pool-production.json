@@ -1,11 +1,11 @@
 {
   "benchmark": "Docker Container Pool Lifecycle & Exhaustion Audit",
   "tier": "Tier A (Warm/Fallback) / Tier B (Cold Baseline)",
-  "timestamp": "2026-12-21T16:56:06.785Z",
-  "gitSha": "524d699",
-  "mode": "full",
+  "timestamp": "2026-12-21T17:14:40.315Z",
+  "gitSha": "97f9a7b",
+  "mode": "quick",
   "environment": {
-    "timestamp": "2026-12-21T16:55:37.184Z",
+    "timestamp": "2026-12-21T17:14:36.370Z",
     "os": {
       "platform": "darwin",
       "release": "27.2.0",
@@ -13,7 +13,7 @@
       "cpus": 10,
       "cpuModel": "Apple M4",
       "totalMemoryGb": 16,
-      "freeMemoryGb": 0.24
+      "freeMemoryGb": 0.27
     },
     "runtime": {
       "node": "v20.20.0",
@@ -25,7 +25,7 @@
         "available": true,
         "version": "29.9.3",
         "socket": "/Users/amankashyap/.docker/run/docker.sock",
-        "containers": 129,
+        "containers": 128,
         "images": 2
       },
       "redis": {
@@ -42,8 +42,8 @@
     }
   },
   "config": {
-    "trials": 25,
-    "benchmarkRunId": "nexus-bench-1797872137180-155613",
+    "trials": 2,
+    "benchmarkRunId": "nexus-bench-1797873276363-445070",
     "image": "sandbox-dev-env:latest",
     "enableWarmPool": true,
     "enableDockerCgroups": true
@@ -51,152 +51,111 @@
   "results": {
     "coldProvisioning": {
       "samplesMs": [
-        90.13,
-        94.49,
-        108.38,
-        95.62,
-        91.2,
-        91.99,
-        94.08,
-        96.44,
-        89.28,
-        98.51,
-        93.86,
-        96.72,
-        98.47,
-        94.64,
-        134.01,
-        98.83,
-        97.24,
-        99.01,
-        101.48,
-        90.3,
-        94.67,
-        94.25,
-        100.67,
-        96.58,
-        97.8
+        132.12,
+        100.93
       ],
       "stats": {
-        "n": 25,
-        "min": 89.28,
-        "max": 134.01,
-        "mean": 97.546,
-        "median": 96.44,
-        "q25": 94.08,
-        "q75": 98.51,
-        "iqr": 4.43,
-        "p95": 108.38,
-        "p99": 134.01,
-        "p99SampleWarning": "Sample size n=25 insufficient for distinct p99 (floor(n*0.99)=24 selects max observation; requires n>=101)",
-        "stddev": 8.471136,
-        "opsPerSec": 10
+        "n": 2,
+        "min": 100.93,
+        "max": 132.12,
+        "mean": 116.525,
+        "median": 116.525,
+        "q25": 100.93,
+        "q75": 100.93,
+        "iqr": 0,
+        "p95": 132.12,
+        "p99": 132.12,
+        "p95SampleWarning": "Sample size n=2 insufficient for distinct p95 (floor(n*0.95)=1 selects max observation; requires n>=21)",
+        "p99SampleWarning": "Sample size n=2 insufficient for distinct p99 (floor(n*0.99)=1 selects max observation; requires n>=101)",
+        "stddev": 15.595,
+        "opsPerSec": 9
       }
     },
     "warmCheckout": {
       "samplesMs": [
-        0.3075,
-        0.2929,
-        0.2419,
-        0.2431,
-        0.2512,
-        0.2527,
-        0.277,
-        0.3973,
-        0.2699,
-        0.2937,
-        0.2523,
-        0.2621,
-        0.2149,
-        0.2875,
-        0.336,
-        0.3427,
-        0.2203,
-        0.3247,
-        0.306,
-        0.2863,
-        0.2055,
-        0.2608,
-        0.2518,
-        0.3691,
-        0.2289
+        0.2106,
+        0.4438
       ],
       "stats": {
-        "n": 25,
-        "min": 0.2055,
-        "max": 0.3973,
-        "mean": 0.279044,
-        "median": 0.2699,
-        "q25": 0.2512,
-        "q75": 0.306,
-        "iqr": 0.0548,
-        "p95": 0.3691,
-        "p99": 0.3973,
-        "p99SampleWarning": "Sample size n=25 insufficient for distinct p99 (floor(n*0.99)=24 selects max observation; requires n>=101)",
-        "stddev": 0.047048,
-        "opsPerSec": 3705
+        "n": 2,
+        "min": 0.2106,
+        "max": 0.4438,
+        "mean": 0.3272,
+        "median": 0.3272,
+        "q25": 0.2106,
+        "q75": 0.2106,
+        "iqr": 0,
+        "p95": 0.4438,
+        "p99": 0.4438,
+        "p95SampleWarning": "Sample size n=2 insufficient for distinct p95 (floor(n*0.95)=1 selects max observation; requires n>=21)",
+        "p99SampleWarning": "Sample size n=2 insufficient for distinct p99 (floor(n*0.99)=1 selects max observation; requires n>=101)",
+        "stddev": 0.1166,
+        "opsPerSec": 3056
       },
       "verifiedPrewarmed": true
     },
     "onDemandFallback": {
       "samplesMs": [
-        110.84,
-        105.87,
-        101.16,
-        98.02,
-        96.41,
-        152.16,
-        100.56,
-        107.26,
-        101.01,
-        104.1,
-        191.23,
-        206.96,
-        137.59,
-        219.97,
-        121.62,
-        173.16,
-        143.14,
-        112.91,
-        141.42,
-        119.75,
-        121.81,
-        117.07,
-        109.53,
-        112.72,
-        110.06
+        95.79,
+        95.5
       ],
       "stats": {
-        "n": 25,
-        "min": 96.41,
-        "max": 219.97,
-        "mean": 128.6532,
-        "median": 112.91,
-        "q25": 105.87,
-        "q75": 141.42,
-        "iqr": 35.55,
-        "p95": 206.96,
-        "p99": 219.97,
-        "p99SampleWarning": "Sample size n=25 insufficient for distinct p99 (floor(n*0.99)=24 selects max observation; requires n>=101)",
-        "stddev": 34.105572,
-        "opsPerSec": 9
+        "n": 2,
+        "min": 95.5,
+        "max": 95.79,
+        "mean": 95.645,
+        "median": 95.645,
+        "q25": 95.5,
+        "q75": 95.5,
+        "iqr": 0,
+        "p95": 95.79,
+        "p99": 95.79,
+        "p95SampleWarning": "Sample size n=2 insufficient for distinct p95 (floor(n*0.95)=1 selects max observation; requires n>=21)",
+        "p99SampleWarning": "Sample size n=2 insufficient for distinct p99 (floor(n*0.99)=1 selects max observation; requires n>=101)",
+        "stddev": 0.145,
+        "opsPerSec": 10
       },
       "verifiedEmptyPoolBeforeEachPop": true
     },
     "comparison": {
-      "coldMedianMs": 96.44,
-      "warmCheckoutMedianMs": 0.2699,
-      "onDemandFallbackMedianMs": 112.91,
-      "warmCheckoutSpeedupVsCold": 357.3,
+      "coldMedianMs": 116.525,
+      "warmCheckoutMedianMs": 0.3272,
+      "onDemandFallbackMedianMs": 95.645,
+      "warmCheckoutSpeedupVsCold": 356.1,
       "warmCheckoutLatencyReductionPct": 99.72,
       "onDemandMatchesColdProvisioning": true
     },
+    "e2eWorkspaceReady": {
+      "trials": 2,
+      "samplesMs": [
+        18.58,
+        16.98
+      ],
+      "stats": {
+        "n": 2,
+        "min": 16.98,
+        "max": 18.58,
+        "mean": 17.78,
+        "median": 17.78,
+        "q25": 16.98,
+        "q75": 16.98,
+        "iqr": 0,
+        "p95": 18.58,
+        "p99": 18.58,
+        "p95SampleWarning": "Sample size n=2 insufficient for distinct p95 (floor(n*0.95)=1 selects max observation; requires n>=21)",
+        "p99SampleWarning": "Sample size n=2 insufficient for distinct p99 (floor(n*0.99)=1 selects max observation; requires n>=101)",
+        "stddev": 0.8,
+        "opsPerSec": 56
+      }
+    },
     "cleanupVerification": {
-      "benchmarkRunId": "nexus-bench-1797872137180-155613",
-      "removedContainersCount": 127,
+      "benchmarkRunId": "nexus-bench-1797873276363-445070",
+      "removedContainersCount": 14,
       "zeroOrphansVerified": true,
       "remainingBenchmarkContainers": 0
     }
   },
-  "warnings": []
+  "warnings": [
+    "n=2 observations per condition. Tail percentiles (p95/p99) reflect max observation in small sample size."
+  ]
 }

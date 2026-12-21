@@ -11,6 +11,7 @@ import { redis } from '../utils/redisCache.js';
 import { getPool } from '../db.js';
 import { withDistributedLock } from './distributedLock.service.js';
 import { deleteYjsStateFromCache } from '../utils/yjsCache.js';
+import { logCatch, logDebug, logError, logInfo } from './logger.service.js';
 import * as Y from 'yjs';
 
 const BUFFER_KEY_PREFIX = 'crdt:buffer:';
@@ -95,7 +96,7 @@ export class CrdtWriteBehindService {
          try {
             const binaryUpdates = await redis.lrangeBuffer(bufferKey, 0, -1);
             if (!binaryUpdates || binaryUpdates.length === 0) {
-               await redis.srem(DIRTY_FILES_KEY, fileId).catch(() => {});
+               await redis.srem(DIRTY_FILES_KEY, fileId).catch(logCatch('[WriteBehind] SREM cleanup skipped:'));
                return 0;
             }
 
@@ -122,12 +123,14 @@ export class CrdtWriteBehindService {
 
             try {
                await deleteYjsStateFromCache(fileId);
-            } catch {}
+            } catch (cacheErr: unknown) {
+               logDebug('[WriteBehind]', `Cache invalidation skipped for ${fileId}:`, cacheErr instanceof Error ? cacheErr.message : String(cacheErr));
+            }
 
             return binaryUpdates.length;
          } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : String(err);
-            console.error(`[CRDT Write-Behind] Error flushing buffer for file ${fileId}: ${msg}`);
+            logError('[CRDT Write-Behind]', `Error flushing buffer for file ${fileId}: ${msg}`);
             return 0;
          }
       });
@@ -173,7 +176,7 @@ export class CrdtWriteBehindService {
 
       const elapsedMs = Date.now() - startTime;
       if (totalUpdates > 0) {
-         console.log(`[CRDT Write-Behind] Flushed ${totalUpdates} updates across ${flushedFiles} files in ${elapsedMs}ms.`);
+         logInfo('[CRDT Write-Behind]', `Flushed ${totalUpdates} updates across ${flushedFiles} files in ${elapsedMs}ms.`);
       }
 
       return { flushedFiles, totalUpdates, elapsedMs };
@@ -186,7 +189,7 @@ export class CrdtWriteBehindService {
       }
 
       this.workerTimer = setInterval(async () => {
-         await this.flushAllDirtyBuffers().catch(() => {});
+         await this.flushAllDirtyBuffers().catch(logCatch('[WriteBehind] Periodic flush failed:'));
       }, intervalMs);
 
       return this.workerTimer;

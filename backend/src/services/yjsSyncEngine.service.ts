@@ -15,7 +15,7 @@ import { getPool } from '../db.js';
 import { getIO } from '../socket.js';
 import { syncFileToTerminal } from '../terminal/terminalHandler.js';
 import { getDocsMap } from '../docsRegistry.js';
-import { log } from './logger.service.js';
+import { log, logCatch } from './logger.service.js';
 import { publishYjsUpdate, publishYjsAwareness } from './redisAdapter.service.js';
 import { withDistributedLock } from './distributedLock.service.js';
 import { AdaptivePersistenceDebouncer } from './adaptiveDebouncer.service.js';
@@ -124,7 +124,7 @@ export class WSSharedDoc extends Y.Doc {
 
       // Fan-out cursor awareness updates across peer pods
       if ((origin as unknown) !== 'redis') {
-         publishYjsAwareness(this.name, awarenessUpdate).catch(() => {});
+         publishYjsAwareness(this.name, awarenessUpdate).catch(logCatch('[Yjs] Awareness publish skipped:'));
       }
    }
 
@@ -141,7 +141,9 @@ export class WSSharedDoc extends Y.Doc {
          log('⚠️ BACKPRESSURE', `Disconnecting choked WebSocket client (buffered ${ (buffered / 1024 / 1024).toFixed(2) } MB)`);
          try {
             conn.close(1008, 'Max backpressure threshold exceeded');
-         } catch {}
+         } catch (closeErr: unknown) {
+            log('⚠️ BACKPRESSURE', `Socket close skipped: ${closeErr instanceof Error ? closeErr.message : String(closeErr)}`);
+         }
          return;
       }
 
@@ -152,7 +154,8 @@ export class WSSharedDoc extends Y.Doc {
 
       try {
          conn.send(m);
-      } catch {
+      } catch (sendErr: unknown) {
+         log('⚠️ WS', `Send failed, closing connection: ${sendErr instanceof Error ? sendErr.message : String(sendErr)}`);
          conn.close();
       }
    }
@@ -167,7 +170,7 @@ export class WSSharedDoc extends Y.Doc {
    // WHY: Debouncing database writes (800ms threshold) coalesces rapid typing bursts into single SQL UPDATE queries.
    // EDGE CASE: If `dbLoaded` is false, skips persistence to prevent overwriting stored state with uninitialized local state.
    // INTERVIEW NOTES: Coalescing writes reduces database IOPS from 100+ writes/sec to ~1.2 writes/sec per active document.
-   handleDocumentUpdate(update: Uint8Array, origin?: any): void {
+   handleDocumentUpdate(update: Uint8Array, origin?: unknown): void {
       const encoder = encoding.createEncoder();
       encoding.writeVarUint(encoder, 0);
       syncProtocol.writeUpdate(encoder, update);
@@ -176,11 +179,11 @@ export class WSSharedDoc extends Y.Doc {
 
       // Fan-out to peer cluster pods (avoid re-publishing updates received from Redis)
       if (origin !== 'redis') {
-         publishYjsUpdate(this.name, update).catch(() => {});
+         publishYjsUpdate(this.name, update).catch(logCatch('[Yjs] Update publish skipped:'));
       }
 
       // Buffer raw delta in Redis Write-Behind Queue
-      crdtWriteBehindService.bufferCrdtUpdate(this.fileId, update).catch(() => {});
+      crdtWriteBehindService.bufferCrdtUpdate(this.fileId, update).catch(logCatch('[Yjs] Write-behind buffer skipped:'));
 
       if (this.dbLoaded) {
          this.debouncer.recordEdit();
@@ -210,7 +213,7 @@ export class WSSharedDoc extends Y.Doc {
             });
             
             // Flush any remaining buffered updates from Redis Write-Behind Queue
-            await crdtWriteBehindService.flushFileBuffer(this.fileId).catch(() => {});
+            await crdtWriteBehindService.flushFileBuffer(this.fileId).catch(logCatch('[Save] Write-behind flush skipped:'));
             
             // INTENT: Invalidate Redis caches following successful database save.
             try {
@@ -229,7 +232,7 @@ export class WSSharedDoc extends Y.Doc {
                log('💾 SAVE', `⚠️  Cache invalidation failed: ${msg}`);
             }
             
-            syncFileToTerminal(this.workspaceId, this.fileId, content).catch(() => {});
+            syncFileToTerminal(this.workspaceId, this.fileId, content).catch(logCatch('[Save] Terminal sync skipped:'));
             getIO()?.to(`presence-${this.workspaceId}`).emit('file-saved', { fileId: this.fileId });
          });
       } catch (err: unknown) {
@@ -260,7 +263,7 @@ export class WSSharedDoc extends Y.Doc {
          });
          
          // Synchronously flush Redis Write-Behind buffer before closing room
-         await crdtWriteBehindService.flushFileBuffer(this.fileId).catch(() => {});
+         await crdtWriteBehindService.flushFileBuffer(this.fileId).catch(logCatch('[Close] Write-behind flush skipped:'));
          
          try {
             const [redisCache, yjsCache] = await Promise.all([
@@ -278,14 +281,14 @@ export class WSSharedDoc extends Y.Doc {
             log('🔒 CLOSE', `⚠️  Cache invalidation failed: ${msg}`);
          }
          
-         syncFileToTerminal(this.workspaceId, this.fileId, content).catch(() => {});
+         syncFileToTerminal(this.workspaceId, this.fileId, content).catch(logCatch('[Close] Terminal sync skipped:'));
 
          if (featureFlags.enableMerkleCompaction) {
             try {
                const { compactFileCrdtDeltas } = await import('./crdtCompactor.service.js');
                await compactFileCrdtDeltas(this.fileId);
-            } catch {
-               // Silently handle compaction fallback
+            } catch (compactErr: unknown) {
+               log('🔒 CLOSE', `Compaction skipped: ${compactErr instanceof Error ? compactErr.message : String(compactErr)}`);
             }
          }
       } catch (err: unknown) {
@@ -363,10 +366,14 @@ export async function getOrCreateDoc(docName: string): Promise<WSSharedDoc> {
                      if (row.update) {
                         try {
                            Y.applyUpdate(doc, row.update);
-                        } catch {}
+                        } catch (applyErr: unknown) {
+                           log('📄 BIND', `Skipping corrupt delta for doc=${docName}: ${applyErr instanceof Error ? applyErr.message : String(applyErr)}`);
+                        }
                      }
                   }
-               } catch {}
+               } catch (replayErr: unknown) {
+                  log('📄 BIND', `Delta replay skipped for doc=${docName}: ${replayErr instanceof Error ? replayErr.message : String(replayErr)}`);
+               }
                
                const storedMap = res.rows[0]!.author_map;
                if (storedMap && typeof storedMap === 'object') {
@@ -381,7 +388,7 @@ export async function getOrCreateDoc(docName: string): Promise<WSSharedDoc> {
                const fullState = Buffer.from(Y.encodeStateAsUpdate(doc));
                import('../utils/yjsCache.js')
                   .then(({ setYjsStateToCache }) => setYjsStateToCache(doc.fileId, fullState, doc.authorMap))
-                  .catch(() => {});
+                  .catch(logCatch('[Bind] Yjs cache populate skipped:'));
                
                log('📄 BIND', `Database loaded for doc=${docName} (cache MISS)`);
             }

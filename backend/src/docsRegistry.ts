@@ -66,8 +66,9 @@ export async function cancelAndEvictWorkspaceDocs(workspaceId: string, skipBroad
       try {
          const { publishWorkspaceEvict } = await import('./services/redisAdapter.service.js');
          await publishWorkspaceEvict(workspaceId);
-      } catch {
-         // Silently handle if Redis is not configured or in unit test environment
+      } catch (err: unknown) {
+         // Expected in unit test environments without Redis
+         void err;
       }
    }
 }

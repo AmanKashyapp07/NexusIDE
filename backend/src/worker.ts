@@ -11,7 +11,7 @@ dotenv.config();
 import { getPool } from './db.js';
 import { crdtWriteBehindService } from './services/crdtWriteBehind.service.js';
 import { cleanupCronService } from './services/cleanupCron.service.js';
-import { log } from './services/logger.service.js';
+import { log, logError } from './services/logger.service.js';
 
 async function startWorker(): Promise<void> {
    log('⚙️  WORKER', 'Starting isolated NexusIDE background worker process...');
@@ -26,15 +26,15 @@ async function startWorker(): Promise<void> {
 const shutdown = async (): Promise<void> => {
    log('⚙️  WORKER', 'Draining pending CRDT buffers before exit...');
    crdtWriteBehindService.stopWriteBehindWorker();
-   await crdtWriteBehindService.flushAllDirtyBuffers().catch(() => {});
-   await getPool().end().catch(() => {});
+   await crdtWriteBehindService.flushAllDirtyBuffers().catch((err: unknown) => logError('[Worker]', 'Shutdown flush failed:', err instanceof Error ? err.message : String(err)));
+   await getPool().end().catch((err: unknown) => logError('[Worker]', 'DB pool close failed:', err instanceof Error ? err.message : String(err)));
    process.exit(0);
 };
 
-process.on('SIGINT', () => { shutdown().catch(() => {}); });
-process.on('SIGTERM', () => { shutdown().catch(() => {}); });
+process.on('SIGINT', () => { shutdown().catch((err: unknown) => logError('[Worker]', 'SIGINT shutdown failed:', err instanceof Error ? err.message : String(err))); });
+process.on('SIGTERM', () => { shutdown().catch((err: unknown) => logError('[Worker]', 'SIGTERM shutdown failed:', err instanceof Error ? err.message : String(err))); });
 
 startWorker().catch((err) => {
-   console.error('Worker boot failed:', err);
+   logError('[Worker]', 'Worker boot failed:', err);
    process.exit(1);
 });

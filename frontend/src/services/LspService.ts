@@ -1,17 +1,32 @@
 import { wsUrl } from '../lib/backendUrls';
+import type { LspDiagnostic } from '../mappers/lspMapper';
 
 export type LspStatus = 'off' | 'connecting' | 'ready' | 'error';
+
+export interface LspPublishDiagnosticsParams {
+  uri: string;
+  diagnostics: LspDiagnostic[];
+}
+
+export interface JsonRpcMessage {
+  jsonrpc?: string;
+  id?: number;
+  method?: string;
+  params?: unknown;
+  result?: unknown;
+  error?: { code?: number; message?: string; data?: unknown };
+}
 
 export class LspService {
   private ws: WebSocket | null = null;
   private reqId = 1;
-  private pending = new Map<number, { resolve: (r: any) => void; reject: (e: any) => void }>();
+  private pending = new Map<number, { resolve: (r: unknown) => void; reject: (e: unknown) => void }>();
   private initialized = false;
   private status: LspStatus = 'off';
   private frameBuffer = '';
-  
+
   private statusChangeCallbacks: Set<(status: LspStatus) => void> = new Set();
-  private diagnosticsCallbacks: Set<(params: any) => void> = new Set();
+  private diagnosticsCallbacks: Set<(params: LspPublishDiagnosticsParams) => void> = new Set();
 
   private readonly workspaceId: string;
   private readonly backendLang: string;
@@ -106,10 +121,13 @@ export class LspService {
     this.setStatus('off');
   }
 
-  public request(method: string, params: any): Promise<any> {
+  public request<T = unknown>(method: string, params: unknown): Promise<T> {
     const id = this.reqId++;
-    return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
+    return new Promise<T>((resolve, reject) => {
+      this.pending.set(id, {
+        resolve: (r: unknown) => resolve(r as T),
+        reject,
+      });
       this.sendRaw({ jsonrpc: '2.0', id, method, params });
       setTimeout(() => {
         if (this.pending.has(id)) {
@@ -120,7 +138,7 @@ export class LspService {
     });
   }
 
-  public notify(method: string, params: any) {
+  public notify(method: string, params: unknown) {
     this.sendRaw({ jsonrpc: '2.0', method, params });
   }
 
@@ -134,7 +152,7 @@ export class LspService {
     return () => this.statusChangeCallbacks.delete(cb);
   }
 
-  public onDiagnostics(cb: (params: any) => void) {
+  public onDiagnostics(cb: (params: LspPublishDiagnosticsParams) => void) {
     this.diagnosticsCallbacks.add(cb);
     return () => this.diagnosticsCallbacks.delete(cb);
   }
@@ -169,15 +187,16 @@ export class LspService {
         this.pending.delete(msg.id);
         if (msg.error) reject(msg.error);
         else resolve(msg.result);
-      } else if (msg.method === 'textDocument/publishDiagnostics') {
-        this.diagnosticsCallbacks.forEach(cb => cb(msg.params));
+      } else if (msg.method === 'textDocument/publishDiagnostics' && msg.params && typeof msg.params === 'object') {
+        const diagParams = msg.params as LspPublishDiagnosticsParams;
+        this.diagnosticsCallbacks.forEach(cb => cb(diagParams));
       }
     }
   }
 
-  private parseFrames(raw: string): any[] {
+  private parseFrames(raw: string): JsonRpcMessage[] {
     this.frameBuffer += raw;
-    const messages: any[] = [];
+    const messages: JsonRpcMessage[] = [];
     while (true) {
       const headerEnd = this.frameBuffer.indexOf('\r\n\r\n');
       if (headerEnd === -1) break;
@@ -189,7 +208,11 @@ export class LspService {
       if (this.frameBuffer.length < bodyStart + bodyLen) break;
       const body = this.frameBuffer.slice(bodyStart, bodyStart + bodyLen);
       this.frameBuffer = this.frameBuffer.slice(bodyStart + bodyLen);
-      try { messages.push(JSON.parse(body)); } catch {}
+      try {
+        messages.push(JSON.parse(body) as JsonRpcMessage);
+      } catch (err: unknown) {
+        console.debug('[LspService] Malformed LSP JSON frame discarded:', err);
+      }
     }
     return messages;
   }

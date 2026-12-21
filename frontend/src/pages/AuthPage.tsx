@@ -96,8 +96,8 @@ export default function AuthPage() {
 
       setNexusToken(data.token);
       navigate('/dashboard');
-    } catch (err: any) {
-      setTestError(err.message || 'Demo login failed');
+    } catch (err: unknown) {
+      setTestError(err instanceof Error ? err.message : 'Demo login failed');
     } finally {
       setTestLoading(false);
     }
