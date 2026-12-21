@@ -1,6 +1,7 @@
 import { IncomingMessage } from 'http';
 import { WebSocket } from 'ws';
 import jwt from 'jsonwebtoken';
+import { getJwtSecret } from '../config/auth.js';
 import { getPool } from '../db.js';
 import { getOrCreateWorkspaceContainer, releaseWorkspaceContainer } from '../sandbox/workspaceContainer.js';
 import { extractDockerPayload } from '../utils/streamParser.utils.js';
@@ -63,7 +64,7 @@ export async function handleLspConnection(ws: WebSocket, req: IncomingMessage): 
 
       let decodedUser: DecodedToken;
       try { 
-         decodedUser = jwt.verify(token, process.env.JWT_SECRET || 'fallback') as DecodedToken; 
+         decodedUser = jwt.verify(token, getJwtSecret()) as DecodedToken; 
       } catch (e: unknown) { 
          const msg = e instanceof Error ? e.message : String(e);
          console.warn('[LSP Close]: JWT verification failed:', msg);

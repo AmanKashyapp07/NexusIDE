@@ -16,6 +16,16 @@ import * as Y from 'yjs';
 const BUFFER_KEY_PREFIX = 'crdt:buffer:';
 const DIRTY_FILES_KEY = 'crdt:dirty_files';
 
+// Trim only the flushed prefix so concurrent RPUSH calls arriving during SQL commit are preserved.
+const ACK_FLUSH_SCRIPT = `
+  redis.call("LTRIM", KEYS[1], tonumber(ARGV[1]), -1)
+  if redis.call("LLEN", KEYS[1]) == 0 then
+    redis.call("SREM", KEYS[2], ARGV[2])
+    redis.call("DEL", KEYS[1])
+  end
+  return 1
+`;
+
 export interface FlushStats {
    flushedFiles: number;
    totalUpdates: number;
@@ -27,15 +37,15 @@ export class CrdtWriteBehindService {
    private isFlushing = false;
 
    // INTENT: Ingest raw binary CRDT update into Redis List buffer in sub-millisecond RAM (< 0.3ms).
-   // WHY: Bypasses immediate synchronous SQL INSERT on every keystroke.
+   // WHY: Raw Buffer storage avoids 2x hex overhead and bypasses immediate SQL INSERT on every keystroke.
    async bufferCrdtUpdate(fileId: string, update: Uint8Array | Buffer): Promise<void> {
       if (redis.status !== 'ready') return;
       try {
          const bufferKey = `${BUFFER_KEY_PREFIX}${fileId}`;
-         const hexPayload = Buffer.from(update).toString('hex');
-         
+         const payload = Buffer.isBuffer(update) ? update : Buffer.from(update);
+
          const pipeline = redis.pipeline();
-         pipeline.rpush(bufferKey, hexPayload);
+         pipeline.rpush(bufferKey, payload);
          pipeline.sadd(DIRTY_FILES_KEY, fileId);
          pipeline.expire(bufferKey, 3600); // 1-hour safety TTL
          await pipeline.exec();
@@ -50,10 +60,10 @@ export class CrdtWriteBehindService {
       if (!updates || updates.length === 0 || redis.status !== 'ready') return;
       try {
          const bufferKey = `${BUFFER_KEY_PREFIX}${fileId}`;
-         const hexPayloads = updates.map(u => Buffer.from(u).toString('hex'));
-         
+         const payloads = updates.map(u => (Buffer.isBuffer(u) ? u : Buffer.from(u)));
+
          const pipeline = redis.pipeline();
-         pipeline.rpush(bufferKey, ...hexPayloads);
+         pipeline.rpush(bufferKey, ...payloads);
          pipeline.sadd(DIRTY_FILES_KEY, fileId);
          pipeline.expire(bufferKey, 3600);
          await pipeline.exec();
@@ -74,8 +84,8 @@ export class CrdtWriteBehindService {
       }
    }
 
-   // INTENT: Drain and persist all buffered updates for a single file into PostgreSQL under distributed lock.
-   // WHY: Coalesces hundreds of keystrokes into a single compound chunk or multi-row SQL INSERT.
+   // INTENT: Drain and persist buffered updates for a single file into PostgreSQL under distributed lock.
+   // WHY: Commits SQL INSERT BEFORE trimming the Redis list so mid-flush crashes never drop keystrokes.
    async flushFileBuffer(fileId: string): Promise<number> {
       if (redis.status !== 'ready') return 0;
       const bufferKey = `${BUFFER_KEY_PREFIX}${fileId}`;
@@ -83,26 +93,13 @@ export class CrdtWriteBehindService {
 
       const res = await withDistributedLock(lockKey, 5000, async () => {
          try {
-            // Atomically fetch all queued items and clear the list
-            const pipeline = redis.pipeline();
-            pipeline.lrange(bufferKey, 0, -1);
-            pipeline.del(bufferKey);
-            pipeline.srem(DIRTY_FILES_KEY, fileId);
-            
-            const results = await pipeline.exec();
-            if (!results || !results[0] || results[0][0]) {
+            const binaryUpdates = await redis.lrangeBuffer(bufferKey, 0, -1);
+            if (!binaryUpdates || binaryUpdates.length === 0) {
+               await redis.srem(DIRTY_FILES_KEY, fileId).catch(() => {});
                return 0;
             }
 
-            const rawHexList = (results[0][1] as string[]) || [];
-            if (rawHexList.length === 0) {
-               return 0;
-            }
-
-            // Convert hex strings back to binary buffers
-            const binaryUpdates = rawHexList.map(hex => Buffer.from(hex, 'hex'));
-
-            // Merge updates into a single compact binary payload or write multi-row batch
+            // Merge updates into a single compact binary payload before writing to PostgreSQL
             let mergedPayload: Buffer;
             if (binaryUpdates.length === 1) {
                mergedPayload = binaryUpdates[0]!;
@@ -114,17 +111,20 @@ export class CrdtWriteBehindService {
                }
             }
 
-            // Persist compound update to PostgreSQL
+            // Persist compound update FIRST; Redis entries stay intact if SQL throws
             await getPool().query(
                'INSERT INTO file_updates (file_id, update) VALUES ($1, $2)',
                [fileId, mergedPayload]
             );
 
+            // Trim only the flushed count so any updates pushed concurrently are preserved
+            await redis.eval(ACK_FLUSH_SCRIPT, 2, bufferKey, DIRTY_FILES_KEY, String(binaryUpdates.length), fileId);
+
             try {
                await deleteYjsStateFromCache(fileId);
             } catch {}
 
-            return rawHexList.length;
+            return binaryUpdates.length;
          } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : String(err);
             console.error(`[CRDT Write-Behind] Error flushing buffer for file ${fileId}: ${msg}`);

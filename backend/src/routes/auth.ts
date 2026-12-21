@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { getJwtSecret } from '../config/auth.js';
 import jwt from 'jsonwebtoken';
 import axios from 'axios';
 import { userRepository } from '../repositories/user.repository.js';
@@ -76,8 +77,7 @@ router.get('/github/callback', async (req, res) => {
          userId = newUser.id;
       }
 
-      const JWT_SECRET = process.env.JWT_SECRET || 'fallback_secret';
-      const token = jwt.sign({ id: userId, username }, JWT_SECRET, { expiresIn: '7d' });
+      const token = jwt.sign({ id: userId, username }, getJwtSecret(), { expiresIn: '7d' });
 
       const rawFrontendUrl = (process.env.FRONTEND_URL || 'http://localhost:5173/ide').replace(/\/$/, '');
       const redirectBase = rawFrontendUrl.endsWith('/ide') ? `${rawFrontendUrl}/auth/callback` : `${rawFrontendUrl}/ide/auth/callback`;
@@ -116,8 +116,7 @@ router.post('/test-login', async (req, res) => {
          userId = newUser.id;
       }
 
-      const JWT_SECRET = process.env.JWT_SECRET || 'fallback_secret';
-      const token = jwt.sign({ id: userId, username }, JWT_SECRET, { expiresIn: '7d' });
+      const token = jwt.sign({ id: userId, username }, getJwtSecret(), { expiresIn: '7d' });
 
       res.json({ token, user: { id: userId, username } });
    } catch (error: unknown) {
@@ -125,8 +124,7 @@ router.post('/test-login', async (req, res) => {
       if (pgErr.code === '23505') {
          const dbUser = await userRepository.findByUsername(req.body.username as string);
          if (dbUser) {
-            const JWT_SECRET = process.env.JWT_SECRET || 'fallback_secret';
-            const token = jwt.sign({ id: dbUser.id, username: dbUser.username }, JWT_SECRET, { expiresIn: '7d' });
+            const token = jwt.sign({ id: dbUser.id, username: dbUser.username }, getJwtSecret(), { expiresIn: '7d' });
             return res.json({ token, user: { id: dbUser.id, username: dbUser.username } });
          }
       }
@@ -140,8 +138,7 @@ router.get('/me', async (req, res) => {
       const token = req.headers.authorization?.split(' ')[1];
       if (!token) return res.status(401).json({ error: 'No token provided' });
 
-      const JWT_SECRET = process.env.JWT_SECRET || 'fallback_secret';
-      const decoded = jwt.verify(token, JWT_SECRET) as { id: string };
+      const decoded = jwt.verify(token, getJwtSecret()) as { id: string };
       
       const user = await userRepository.findById(decoded.id);
       if (!user) {

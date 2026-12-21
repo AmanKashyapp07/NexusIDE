@@ -12,6 +12,8 @@ describe('Backend Feature Flags (DEMO_LIGHT)', () => {
     delete process.env.ENABLE_WORKER_POOL;
     delete process.env.ENABLE_WRITE_BEHIND;
     delete process.env.ENABLE_METRICS;
+    delete process.env.WORKER_MODE;
+    delete process.env.MAX_ACTIVE_CONTAINERS;
     process.env.NODE_ENV = 'test';
   });
 
@@ -47,5 +49,15 @@ describe('Backend Feature Flags (DEMO_LIGHT)', () => {
     expect(featureFlags.isDemoLight).toBe(true);
     expect(featureFlags.enableWorkerPool).toBe(true);
     expect(featureFlags.enableWarmPool).toBe(false);
+    expect(featureFlags.workerMode).toBe('all');
+  });
+
+  it('parses WORKER_MODE=api|worker and bounded MAX_ACTIVE_CONTAINERS', async () => {
+    process.env.WORKER_MODE = 'api';
+    process.env.MAX_ACTIVE_CONTAINERS = '8';
+    const { featureFlags } = await import('../../backend/src/config/featureFlags.js');
+    const { getMaxActiveContainers } = await import('../../backend/src/sandbox/workspaceContainer.js');
+    expect(featureFlags.workerMode).toBe('api');
+    expect(getMaxActiveContainers()).toBe(8);
   });
 });

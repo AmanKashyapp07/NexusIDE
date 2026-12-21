@@ -8,6 +8,7 @@
 import type http from 'http';
 import { WebSocketServer, WebSocket } from 'ws';
 import jwt from 'jsonwebtoken';
+import { getJwtSecret } from '../config/auth.js';
 import * as syncProtocol from 'y-protocols/sync';
 import * as awarenessProtocol from 'y-protocols/awareness';
 import * as encoding from 'lib0/encoding';
@@ -92,7 +93,7 @@ export function setupWebSocketServer(server: http.Server): WebSocketServer {
 
          let decodedUser: DecodedUser;
          try { 
-            decodedUser = jwt.verify(token, process.env.JWT_SECRET || 'fallback_secret') as DecodedUser; 
+            decodedUser = jwt.verify(token, getJwtSecret()) as DecodedUser; 
          } catch { 
             return ws.close(4401, 'Invalid token'); 
          }

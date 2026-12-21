@@ -11,6 +11,7 @@ import { getPool } from '../db.js';
 import { existsSync, mkdirSync } from 'fs';
 import * as path from 'path';
 import type { WorkspaceContainerRef } from '../types/sandbox.types.js';
+import { featureFlags } from '../config/featureFlags.js';
 import {
    populateContainerWorkspace,
    runContainerSetupScripts,
@@ -26,6 +27,48 @@ export type { WorkspaceContainerRef } from '../types/sandbox.types.js';
 // INTENT: In-memory registry storing active container references by `workspaceId`.
 // WHY: 1 shared container per workspace serves all collaborators with reference-counted lifecycle tracking.
 const activeWorkspaceContainers = new Map<string, WorkspaceContainerRef>();
+
+export function getMaxActiveContainers(): number {
+   const configured = Number(process.env.MAX_ACTIVE_CONTAINERS);
+   if (Number.isFinite(configured) && configured >= 1) {
+      return Math.floor(configured);
+   }
+   return featureFlags.isDemoLight ? 5 : 20;
+}
+
+/**
+ * Evicts the oldest idle (refCount <= 0 or paused) container if active capacity is reached.
+ * Returns true if capacity is available (or freed), false if all active slots are busy.
+ */
+async function ensureContainerCapacity(): Promise<boolean> {
+   const maxContainers = getMaxActiveContainers();
+   if (activeWorkspaceContainers.size < maxContainers) {
+      return true;
+   }
+
+   let lruKey: string | null = null;
+   let lruTimestamp = Infinity;
+   for (const [k, ref] of activeWorkspaceContainers.entries()) {
+      if ((ref.refCount <= 0 || ref.isPaused) && (ref.lastActivityMs ?? 0) < lruTimestamp) {
+         lruTimestamp = ref.lastActivityMs ?? 0;
+         lruKey = k;
+      }
+   }
+
+   if (!lruKey) {
+      return false;
+   }
+
+   const victim = activeWorkspaceContainers.get(lruKey);
+   if (victim) {
+      if (victim.cleanupTimeout) clearTimeout(victim.cleanupTimeout);
+      activeWorkspaceContainers.delete(lruKey);
+      await victim.container.remove({ force: true }).catch(() => {});
+      warmPoolManager.releaseTerminalContainer();
+      console.log(`[WorkspaceContainer] Evicted idle LRU container for workspace ${lruKey} (cap=${maxContainers})`);
+   }
+   return true;
+}
 
 // =============================================================================
 // CONTAINER ALLOCATION & LIFECYCLE MANAGEMENT
@@ -52,6 +95,11 @@ export async function getOrCreateWorkspaceContainer(userId: string, workspaceId:
       existingRef.refCount++;
       existingRef.lastActivityMs = Date.now();
       return existingRef.container;
+   }
+
+   const hasCapacity = await ensureContainerCapacity();
+   if (!hasCapacity) {
+      throw new Error(`Sandbox capacity reached (MAX_ACTIVE_CONTAINERS=${getMaxActiveContainers()}); close an unused workspace and retry.`);
    }
 
    const { container, id, hostPort } = await warmPoolManager.popTerminalContainer();
@@ -213,4 +261,4 @@ setInterval(async () => {
          warmPoolManager.releaseTerminalContainer();
       }
    }
-}, 5 * 60 * 1000);
+}, 5 * 60 * 1000).unref();

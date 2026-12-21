@@ -15,6 +15,7 @@ import cors from 'cors';
 import compression from 'compression';
 import { Server as SocketIOServer } from 'socket.io';
 import jwt from 'jsonwebtoken';
+import { getJwtSecret } from './config/auth.js';
 
 import workspaceRoutes from './routes/workspace.js';
 import authRoutes from './routes/auth.js';
@@ -113,7 +114,7 @@ setIO(io);
 // EDGE CASE: Invalid tokens immediately reject socket connection with an authentication error prior to socket listener attachment.
 io.use((socket, next) => {
    try {
-      socket.data.user = jwt.verify(socket.handshake.auth.token as string, process.env.JWT_SECRET || 'fallback_secret');
+      socket.data.user = jwt.verify(socket.handshake.auth.token as string, getJwtSecret());
       next();
    } catch { 
       next(new Error('Auth error')); 
@@ -134,8 +135,9 @@ io.on('connection', (socket) => {
 const PORT = process.env.PORT || 4000;
 
 if (process.env.NODE_ENV !== 'test') {
+   getJwtSecret(); // Fail fast in production if JWT_SECRET is unset
    server.listen(PORT, () => {
-      log('🚀 BOOT', `Server listening on port ${PORT} (DEMO_LIGHT=${featureFlags.isDemoLight})`);
+      log('🚀 BOOT', `Server listening on port ${PORT} (DEMO_LIGHT=${featureFlags.isDemoLight}, WORKER_MODE=${featureFlags.workerMode})`);
 
       // Observability & cluster workers (disabled in DEMO_LIGHT unless explicitly enabled)
       if (featureFlags.enableMetrics) {
@@ -144,13 +146,18 @@ if (process.env.NODE_ENV !== 'test') {
 
       initializeRedisCollaborationMesh();
 
-      if (featureFlags.enableWriteBehind) {
+      if (featureFlags.enableWriteBehind && featureFlags.workerMode !== 'api') {
          crdtWriteBehindService.startWriteBehindWorker(1000);
+      }
+
+      if (featureFlags.enableMerkleCompaction && featureFlags.workerMode !== 'api') {
+         cleanupCronService.startScheduledCron();
       }
 
       if (featureFlags.enableWarmPool) {
          warmPoolManager.initializePools().catch(() => {});
       } else {
+         warmPoolManager.cleanupOrphanedContainers().catch(() => {});
          log('🚀 BOOT', '⏭️  [WarmPool] Skipped eager pool pre-warming (DEMO_LIGHT=true)');
       }
 
@@ -164,9 +171,11 @@ if (process.env.NODE_ENV !== 'test') {
 // WHY: Prevents container leaks, tears down active Docker containers, flushes Redis write-behind buffers, and flushes database pool handles cleanly.
 const gracefulShutdown = async (): Promise<void> => {
    if (process.env.NODE_ENV !== 'test') {
-      crdtWriteBehindService.stopWriteBehindWorker();
+      if (featureFlags.workerMode !== 'api') {
+         crdtWriteBehindService.stopWriteBehindWorker();
+      }
       await Promise.all([
-         crdtWriteBehindService.flushAllDirtyBuffers().catch(() => {}),
+         featureFlags.workerMode !== 'api' ? crdtWriteBehindService.flushAllDirtyBuffers().catch(() => {}) : Promise.resolve(),
          warmPoolManager.cleanup().catch(() => {}),
          cleanupAllWorkspaceContainers().catch(() => {})
       ]);
