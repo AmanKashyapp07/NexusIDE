@@ -116,11 +116,11 @@ export class CleanupCronService {
     // Initial run after 5 minutes of server boot
     setTimeout(() => {
       this.runFullSystemCleanup().catch(() => {});
-    }, 5 * 60 * 1000);
+    }, 5 * 60 * 1000).unref();
 
     return setInterval(() => {
       this.runFullSystemCleanup().catch(() => {});
-    }, TWENTY_FOUR_HOURS);
+    }, TWENTY_FOUR_HOURS).unref();
   }
 }
 

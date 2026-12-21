@@ -9,6 +9,7 @@ import { IncomingMessage } from 'http';
 import { WebSocket } from 'ws';
 import { getPool } from '../db.js';
 import jwt from 'jsonwebtoken';
+import { getJwtSecret } from '../config/auth.js';
 import type Docker from 'dockerode';
 import { Writable } from 'stream';
 import * as Y from 'yjs';
@@ -92,7 +93,7 @@ export async function handleTerminalConnection(ws: WebSocket, req: IncomingMessa
 
       let decodedUser: DecodedUser;
       try { 
-         decodedUser = jwt.verify(token, process.env.JWT_SECRET || 'fallback_secret') as DecodedUser; 
+         decodedUser = jwt.verify(token, getJwtSecret()) as DecodedUser; 
       } catch { 
          return ws.close(4401, 'Invalid token'); 
       }
@@ -176,7 +177,18 @@ export async function handleTerminalConnection(ws: WebSocket, req: IncomingMessa
       const watcherTimeout = { current: null as NodeJS.Timeout | null };
       startTerminalWatcher(ws, container, workspaceId, watcherTimeout);
 
-      const streamBuffer = new TerminalStreamBuffer(ws);
+      const streamBuffer = new TerminalStreamBuffer(ws, {
+         onPause: () => {
+            if (stream && typeof (stream as any).pause === 'function') {
+               (stream as any).pause();
+            }
+         },
+         onResume: () => {
+            if (stream && typeof (stream as any).resume === 'function') {
+               (stream as any).resume();
+            }
+         },
+      });
 
       stream.on('data', (chunk: unknown) => {
          const data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array);

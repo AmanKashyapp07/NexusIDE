@@ -78,4 +78,58 @@ describe('TerminalStreamBuffer & Micro-Batching Engine', () => {
 
       expect(sentCalls.length).toBe(0);
    });
+
+   it('enforces high/low watermark hysteresis and triggers onPause/onResume once per transition', () => {
+      let pauses = 0;
+      let resumes = 0;
+      mockWs.bufferedAmount = 70000; // > 64KB high watermark
+      const buffer = new TerminalStreamBuffer(mockWs, {
+         maxBatchMs: 10,
+         maxBufferedAmount: 64000,
+         lowWatermarkBytes: 16000,
+         onPause: () => pauses++,
+         onResume: () => resumes++,
+      });
+
+      buffer.push(Buffer.from('chunk-1'));
+      vi.advanceTimersByTime(10);
+      expect(sentCalls.length).toBe(0);
+      expect(pauses).toBe(1);
+      expect(resumes).toBe(0);
+
+      // Still above lowWatermarkBytes (16KB) even though below highWatermark -> remains paused
+      mockWs.bufferedAmount = 32000;
+      vi.advanceTimersByTime(20);
+      expect(sentCalls.length).toBe(0);
+      expect(buffer.getStats().throttled).toBe(true);
+
+      // Drops below lowWatermarkBytes -> resumes & flushes
+      mockWs.bufferedAmount = 8000;
+      vi.advanceTimersByTime(20);
+      expect(sentCalls.length).toBe(1);
+      expect(pauses).toBe(1);
+      expect(resumes).toBe(1);
+      expect(buffer.getStats().throttled).toBe(false);
+   });
+
+   it('bounds queued RAM under stalled floods by dropping oldest bytes past maxQueuedBytes', () => {
+      mockWs.bufferedAmount = 100000;
+      const buffer = new TerminalStreamBuffer(mockWs, {
+         maxBatchMs: 10,
+         maxBufferedAmount: 64000,
+         maxQueuedBytes: 10,
+      });
+
+      buffer.push(Buffer.from('AAAAAA')); // 6 bytes
+      buffer.push(Buffer.from('BBBBBB')); // +6 = 12 > 10 -> drops 'AAAAAA'
+
+      const stats = buffer.getStats();
+      expect(stats.queuedBytes).toBe(6);
+      expect(stats.droppedBytes).toBe(6);
+
+      mockWs.bufferedAmount = 0;
+      vi.advanceTimersByTime(10);
+      expect(sentCalls.length).toBe(1);
+      expect(sentCalls[0].toString()).toBe('BBBBBB');
+   });
 });

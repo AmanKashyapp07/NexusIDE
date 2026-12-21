@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "tsx watch --ignore ./workspace_data src/server.ts",
     "start": "tsx src/server.ts",
+    "start:worker": "tsx src/worker.ts",
     "test": "vitest run",
     "test:unit": "vitest run --config vitest.unit.config.ts",
     "test:integration": "vitest run --config vitest.integration.config.ts",

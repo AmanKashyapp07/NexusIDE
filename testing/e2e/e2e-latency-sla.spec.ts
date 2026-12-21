@@ -63,15 +63,25 @@ test.describe('Deployed Infrastructure SLA - Keystroke Latency & PTY Throughput'
       ];
 
       for (const chunk of editChunks) {
+        const trimmed = chunk.trim();
+        const splitIdx = Math.max(0, trimmed.length - 1);
+        const prefix = chunk.slice(0, splitIdx);
+        const suffix = chunk.slice(splitIdx);
+
         await focusEditor(alicePage);
+        if (prefix) {
+          await alicePage.keyboard.type(prefix, { delay: 15 });
+        }
+
+        // Measure true end-to-end keystroke-to-render sync latency from the completing keystroke
         const tStart = Date.now();
-        await alicePage.keyboard.type(chunk, { delay: 15 });
+        await alicePage.keyboard.type(suffix);
 
         // Wait for peer sync to complete
         await expect(async () => {
           const val = await getEditorValue(bobPage);
-          expect(val).toContain(chunk.trim());
-        }).toPass({ timeout: 10000, intervals: [50, 100] });
+          expect(val).toContain(trimmed);
+        }).toPass({ timeout: 10000, intervals: [15, 25] });
 
         const tEnd = Date.now();
         samples.push(tEnd - tStart);

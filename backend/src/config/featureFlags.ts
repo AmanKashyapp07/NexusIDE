@@ -19,8 +19,18 @@ function flag(envKey: string, defaultInFull: boolean): boolean {
   return isDemoLight ? false : defaultInFull;
 }
 
+export type WorkerMode = 'all' | 'api' | 'worker';
+
+function parseWorkerMode(): WorkerMode {
+  const raw = process.env.WORKER_MODE?.toLowerCase();
+  if (raw === 'api' || raw === 'worker' || raw === 'all') return raw;
+  return 'all';
+}
+
 export const featureFlags = {
   isDemoLight,
+  /** Process role: 'all' (single-process default), 'api' (HTTP/WS only), or 'worker' (flush/GC only) */
+  workerMode: parseWorkerMode(),
   /** Pre-warm Docker container pool on boot and auto-replenish in background */
   enableWarmPool: flag('ENABLE_WARM_POOL', true),
   /** Linux cgroups v2 / HostConfig resource limits (MemorySwap, NanoCpus, PidsLimit, Tmpfs) */

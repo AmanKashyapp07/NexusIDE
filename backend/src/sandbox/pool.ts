@@ -98,11 +98,42 @@ WORKDIR /app
 
       console.log('[WarmPool] Initializing warm pools...');
       try {
+         await this.cleanupOrphanedContainers();
          await this.ensureTerminalImageExists();
          await this.fillTerminalPool();
          console.log('[WarmPool] All pools initialized.');
       } catch (err) {
          console.warn('[WarmPool] Pool initialization deferred:', err instanceof Error ? err.message : String(err));
+      }
+   }
+
+   /**
+    * Reaps stale NexusIDE-managed containers left over by an unclean shutdown.
+    * Ignores containers currently in `terminalPool` or benchmark-scoped containers.
+    */
+   public async cleanupOrphanedContainers(): Promise<number> {
+      try {
+         const activePoolIds = new Set(this.terminalPool.map(c => c.id));
+         const containers = await docker.listContainers({
+            all: true,
+            filters: { label: ['nexus.managed=true'] },
+         });
+         let removed = 0;
+         for (const info of containers) {
+            if (activePoolIds.has(info.Id) || info.Labels?.['nexus.benchmark.run']) {
+               continue;
+            }
+            try {
+               await docker.getContainer(info.Id).remove({ force: true });
+               removed++;
+            } catch {}
+         }
+         if (removed > 0) {
+            console.log(`[WarmPool] Reaped ${removed} orphaned managed container(s) on boot.`);
+         }
+         return removed;
+      } catch {
+         return 0;
       }
    }
 
@@ -201,11 +232,16 @@ WORKDIR /app
          hostConfig.NanoCpus = 1_500_000_000;
          hostConfig.PidsLimit = 500;
          hostConfig.Tmpfs = { '/tmp': 'rw,exec,size=256m' };
+         hostConfig.SecurityOpt = ['no-new-privileges:true'];
       }
 
       const container = await docker.createContainer({
          Image: TERMINAL_IMAGE,
          Cmd: ['sh', '-c', 'sleep infinity'],
+         Labels: {
+            'nexus.managed': 'true',
+            'nexus.role': 'sandbox-pool',
+         },
          ExposedPorts: { '3000/tcp': {} },
          HostConfig: hostConfig,
          AttachStdin: true,

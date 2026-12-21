@@ -3,6 +3,27 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import path from 'path';
 
+const proxyConfig = {
+  '/ide/api': {
+    target: 'http://127.0.0.1:4000',
+    changeOrigin: true,
+    rewrite: (path: string) => path.replace(/^\/ide\/api/, '/api'),
+  },
+  '/api': {
+    target: 'http://127.0.0.1:4000',
+    changeOrigin: true,
+  },
+  '/ide/ws': {
+    target: 'ws://127.0.0.1:4000',
+    ws: true,
+    rewrite: (path: string) => path.replace(/^\/ide\/ws/, ''),
+  },
+  '/ws': {
+    target: 'ws://127.0.0.1:4000',
+    ws: true,
+  },
+};
+
 // https://vitejs.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss()],
@@ -14,29 +35,11 @@ export default defineConfig({
     fs: {
       allow: ['..']
     },
-    proxy: {
-      '/ide/api': {
-        target: 'http://127.0.0.1:4000',
-        changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/ide\/api/, '/api'),
-      },
-      '/api': {
-        target: 'http://127.0.0.1:4000',
-        changeOrigin: true,
-      },
-      '/ide/ws': {
-        target: 'ws://127.0.0.1:4000',
-        ws: true,
-        rewrite: (path) => path.replace(/^\/ide\/ws/, ''),
-      },
-      '/ws': {
-        target: 'ws://127.0.0.1:4000',
-        ws: true,
-      }
-    }
+    proxy: proxyConfig,
   },
   preview: {
     allowedHosts: true,
+    proxy: proxyConfig,
   },
   optimizeDeps: {
     exclude: ['monaco-editor'],

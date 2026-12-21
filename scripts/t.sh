@@ -46,15 +46,16 @@ npm run test:frontend
 echo "[t.sh] 5/6 Backend stress/perf/chaos tests..."
 npm run test:stress
 
-echo "[t.sh] 6/6 ALL Playwright E2E tests (--project=chromium)..."
+echo "[t.sh] 6/6 ALL Playwright E2E tests (functional + isolated perf SLA)..."
 if ! lsof -ti:4000 >/dev/null 2>&1 || ! lsof -ti:5173 >/dev/null 2>&1; then
   STARTED_SERVERS=true
   lsof -ti:4000 2>/dev/null | xargs kill -9 2>/dev/null || true
   lsof -ti:5173 2>/dev/null | xargs kill -9 2>/dev/null || true
 
+  (cd "$ROOT_DIR/frontend" && npm run build >/dev/null 2>&1)
   (cd "$ROOT_DIR/backend" && DEMO_LIGHT=true NODE_ENV=development npm run start >/dev/null 2>&1) &
   B_PID=$!
-  (cd "$ROOT_DIR/frontend" && npm run dev -- --port 5173 >/dev/null 2>&1) &
+  (cd "$ROOT_DIR/frontend" && npx vite preview --host 127.0.0.1 --port 5173 --strictPort >/dev/null 2>&1) &
   F_PID=$!
 
   for _ in $(seq 1 30); do
@@ -65,6 +66,6 @@ if ! lsof -ti:4000 >/dev/null 2>&1 || ! lsof -ti:5173 >/dev/null 2>&1; then
   done
 fi
 
-(cd "$ROOT_DIR/testing" && npx playwright test --config playwright.config.ts --project=chromium)
+(cd "$ROOT_DIR/testing" && npx playwright test --config playwright.config.ts --project=functional && npx playwright test --config playwright.config.ts --project=perf --workers=1)
 
 echo "[t.sh] ✓ 100% automated test suites completed!"

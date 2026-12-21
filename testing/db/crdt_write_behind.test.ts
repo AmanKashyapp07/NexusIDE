@@ -203,4 +203,21 @@ describe('NexusIDE Phase 2: Redis Write-Behind CRDT Ingestion Architecture', () 
     expect(await crdtWriteBehindService.getPendingBufferSize(fileA)).toBe(0);
     expect(await crdtWriteBehindService.getPendingBufferSize(fileB)).toBe(0);
   });
+
+  it('Retains Redis buffer intact if SQL commit fails (no at-most-once drop)', async () => {
+    // Non-existent file UUID violates file_updates FK constraint -> INSERT fails
+    const ghostFileId = '00000000-0000-0000-0000-000000009999';
+    createdFileIds.push(ghostFileId);
+    await crdtWriteBehindService.bufferCrdtUpdate(ghostFileId, Buffer.from('important_unsaved_edit'));
+
+    expect(await crdtWriteBehindService.getPendingBufferSize(ghostFileId)).toBe(1);
+
+    const flushed = await crdtWriteBehindService.flushFileBuffer(ghostFileId);
+    expect(flushed).toBe(0);
+
+    // Buffered edit MUST still sit safely in Redis after DB write failure
+    expect(await crdtWriteBehindService.getPendingBufferSize(ghostFileId)).toBe(1);
+    await redis.del(`crdt:buffer:${ghostFileId}`);
+    await redis.srem('crdt:dirty_files', ghostFileId);
+  });
 });
