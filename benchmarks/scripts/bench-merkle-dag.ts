@@ -59,9 +59,9 @@ async function run() {
 
   for (const s of sizes) {
     const payload = 'A'.repeat(s.bytes);
-    const stats = Statistics.measureSync(() => {
-      CASService.hashContent(payload);
-    }, 1000, 100);
+    const stats = s.bytes <= 10 * 1024
+      ? Statistics.measureSyncBatched(() => { CASService.hashContent(payload); }, 200, 100, 10)
+      : Statistics.measureSync(() => { CASService.hashContent(payload); }, 1000, 100);
 
     const mbPerSec = Number(((s.bytes * stats.opsPerSec) / (1024 * 1024)).toFixed(2));
     results['contentHashing'][s.label] = {
@@ -86,9 +86,9 @@ async function run() {
       sizeBytes: 1024
     }));
 
-    const stats = Statistics.measureSync(() => {
-      CASService.hashTreeEntries(entries);
-    }, 1000, 100);
+    const stats = count <= 50
+      ? Statistics.measureSyncBatched(() => { CASService.hashTreeEntries(entries); }, 200, 100, 10)
+      : Statistics.measureSync(() => { CASService.hashTreeEntries(entries); }, 1000, 100);
 
     results['treeHashing'][count] = stats;
     console.log(`  ${count} entries: Median ${stats.median} ms | ${stats.opsPerSec.toLocaleString()} ops/s`);
@@ -107,9 +107,9 @@ async function run() {
 
     const merkleIters = getIterations('merkle');
     const iters = fileCount <= 100 ? merkleIters : Math.max(20, Math.floor(merkleIters / 5));
-    const stats = Statistics.measureSync(() => {
-      CASService.buildMerkleTreeInline(files);
-    }, iters, Math.min(benchmarkConfig.warmupIterations.merkle, iters));
+    const stats = fileCount <= 50
+      ? Statistics.measureSyncBatched(() => { CASService.buildMerkleTreeInline(files); }, 50, Math.max(20, Math.floor(iters / 10)), 5)
+      : Statistics.measureSync(() => { CASService.buildMerkleTreeInline(files); }, iters, Math.min(benchmarkConfig.warmupIterations.merkle, iters));
 
     results['dagGeneration'][fileCount] = stats;
     console.log(`  ${fileCount} files: Median ${stats.median} ms | p95 ${stats.p95} ms | ${stats.opsPerSec.toLocaleString()} dags/s`);

@@ -1,11 +1,11 @@
 {
   "benchmark": "Real-Time Yjs CRDT Collaboration (Production WSSharedDoc)",
   "tier": "Tier B (WSSharedDoc WS / Single-Host Redis Pub/Sub) / Tier D (In-Memory Microbenchmarks)",
-  "timestamp": "2026-12-19T13:01:01.239Z",
-  "gitSha": "86ba720",
+  "timestamp": "2026-12-21T16:55:36.941Z",
+  "gitSha": "524d699",
   "mode": "full",
   "environment": {
-    "timestamp": "2026-12-19T13:01:00.938Z",
+    "timestamp": "2026-12-21T16:55:36.360Z",
     "os": {
       "platform": "darwin",
       "release": "27.2.0",
@@ -13,7 +13,7 @@
       "cpus": 10,
       "cpuModel": "Apple M4",
       "totalMemoryGb": 16,
-      "freeMemoryGb": 0.09
+      "freeMemoryGb": 0.24
     },
     "runtime": {
       "node": "v20.20.0",
@@ -25,8 +25,8 @@
         "available": true,
         "version": "29.9.3",
         "socket": "/Users/amankashyap/.docker/run/docker.sock",
-        "containers": 1,
-        "images": 1
+        "containers": 128,
+        "images": 2
       },
       "redis": {
         "available": true,
@@ -54,22 +54,22 @@
     "level1_localLibrary": {
       "100": {
         "insertions": 100,
-        "elapsedMs": 2.867,
-        "insertionsPerSec": 34878,
+        "elapsedMs": 1.651,
+        "insertionsPerSec": 60553,
         "encodedStateBytes": 120,
         "bytesPerChar": 1.2
       },
       "1000": {
         "insertions": 1000,
-        "elapsedMs": 4.679,
-        "insertionsPerSec": 213736,
+        "elapsedMs": 4.284,
+        "insertionsPerSec": 233411,
         "encodedStateBytes": 1021,
         "bytesPerChar": 1.02
       },
       "5000": {
         "insertions": 5000,
-        "elapsedMs": 18.128,
-        "insertionsPerSec": 275815,
+        "elapsedMs": 12.682,
+        "insertionsPerSec": 394263,
         "encodedStateBytes": 5021,
         "bytesPerChar": 1
       }
@@ -77,25 +77,76 @@
     "level2_productionWsSharedDoc": {
       "2": {
         "clientCount": 2,
+        "trials": 3,
         "editsPerClient": 20,
         "totalEdits": 40,
-        "exactConvergenceMs": 9.36,
+        "exactConvergenceMs": 5.45,
+        "stats": {
+          "n": 3,
+          "min": 4.767125,
+          "max": 13.357333,
+          "mean": 7.857528,
+          "median": 5.448125,
+          "q25": 4.767125,
+          "q75": 5.448125,
+          "iqr": 0.681,
+          "p95": 13.357333,
+          "p99": 13.357333,
+          "p95SampleWarning": "Sample size n=3 insufficient for distinct p95 (floor(n*0.95)=2 selects max observation; requires n>=21)",
+          "p99SampleWarning": "Sample size n=3 insufficient for distinct p99 (floor(n*0.99)=2 selects max observation; requires n>=101)",
+          "stddev": 3.898875,
+          "opsPerSec": 184
+        },
         "allClientsBitIdentical": true,
         "stateVectorConvergenceVerified": true
       },
       "5": {
         "clientCount": 5,
+        "trials": 3,
         "editsPerClient": 20,
         "totalEdits": 100,
-        "exactConvergenceMs": 21.66,
+        "exactConvergenceMs": 14.28,
+        "stats": {
+          "n": 3,
+          "min": 11.260792,
+          "max": 18.803333,
+          "mean": 14.781986,
+          "median": 14.281833,
+          "q25": 11.260792,
+          "q75": 14.281833,
+          "iqr": 3.021041,
+          "p95": 18.803333,
+          "p99": 18.803333,
+          "p95SampleWarning": "Sample size n=3 insufficient for distinct p95 (floor(n*0.95)=2 selects max observation; requires n>=21)",
+          "p99SampleWarning": "Sample size n=3 insufficient for distinct p99 (floor(n*0.99)=2 selects max observation; requires n>=101)",
+          "stddev": 3.099473,
+          "opsPerSec": 70
+        },
         "allClientsBitIdentical": true,
         "stateVectorConvergenceVerified": true
       },
       "10": {
         "clientCount": 10,
+        "trials": 3,
         "editsPerClient": 20,
         "totalEdits": 200,
-        "exactConvergenceMs": 74.23,
+        "exactConvergenceMs": 32.85,
+        "stats": {
+          "n": 3,
+          "min": 29.721833,
+          "max": 40.035542,
+          "mean": 34.203778,
+          "median": 32.853959,
+          "q25": 29.721833,
+          "q75": 32.853959,
+          "iqr": 3.132126,
+          "p95": 40.035542,
+          "p99": 40.035542,
+          "p95SampleWarning": "Sample size n=3 insufficient for distinct p95 (floor(n*0.95)=2 selects max observation; requires n>=21)",
+          "p99SampleWarning": "Sample size n=3 insufficient for distinct p99 (floor(n*0.99)=2 selects max observation; requires n>=101)",
+          "stddev": 4.31738,
+          "opsPerSec": 30
+        },
         "allClientsBitIdentical": true,
         "stateVectorConvergenceVerified": true
       }
@@ -104,18 +155,18 @@
       "iterations": 50,
       "propagationStats": {
         "n": 50,
-        "min": 0.08575,
-        "max": 0.195625,
-        "mean": 0.097175,
-        "median": 0.090563,
-        "q25": 0.088584,
-        "q75": 0.096959,
-        "iqr": 0.008375,
-        "p95": 0.123084,
-        "p99": 0.195625,
+        "min": 0.073625,
+        "max": 0.173417,
+        "mean": 0.084112,
+        "median": 0.079876,
+        "q25": 0.077667,
+        "q75": 0.087334,
+        "iqr": 0.009667,
+        "p95": 0.097958,
+        "p99": 0.173417,
         "p99SampleWarning": "Sample size n=50 insufficient for distinct p99 (floor(n*0.99)=49 selects max observation; requires n>=101)",
-        "stddev": 0.017766,
-        "opsPerSec": 11042
+        "stddev": 0.014505,
+        "opsPerSec": 12519
       },
       "crossInstanceConvergenceVerified": true,
       "replicatedCharacters": 50
@@ -134,8 +185,8 @@
         "deletedPct": 25,
         "remainingChars": 750,
         "gcFalseStateVectorBytes": 1040,
-        "freshDocStateVectorBytes": 770,
-        "tombstoneInflationPct": 35.06
+        "freshDocStateVectorBytes": 771,
+        "tombstoneInflationPct": 34.89
       },
       "50%_deleted": {
         "initialChars": 1000,
@@ -149,9 +200,9 @@
         "initialChars": 1000,
         "deletedPct": 75,
         "remainingChars": 250,
-        "gcFalseStateVectorBytes": 1040,
+        "gcFalseStateVectorBytes": 1037,
         "freshDocStateVectorBytes": 271,
-        "tombstoneInflationPct": 283.76
+        "tombstoneInflationPct": 282.66
       }
     }
   },

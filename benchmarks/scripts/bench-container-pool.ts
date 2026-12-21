@@ -143,11 +143,11 @@ async function run() {
     for (let trial = 0; trial < trialCount; trial++) {
       const t0 = performance.now();
       const container = await createEquivalentProductionContainer(`bench-cold-${trial}`);
+      const elapsed = performance.now() - t0;
       trackedContainerIds.push(container.id);
 
       const inspect = await container.inspect();
       Assertions.assertEqual(inspect.State.Running, true, 'Cold container must be running');
-      const elapsed = performance.now() - t0;
       coldSamples.push(Number(elapsed.toFixed(2)));
       console.log(`  Trial ${trial + 1}: Cold container created and started in ${elapsed.toFixed(2)} ms`);
     }
@@ -275,7 +275,7 @@ async function run() {
 
     console.log(`  • Cold Provisioning (n=${trialCount}):  ${coldStats.median.toFixed(2)} ms median`);
     console.log(`  • On-Demand Fallback (n=${trialCount}): ${fallbackStats.median.toFixed(2)} ms median`);
-    console.log(`  • Warm Checkout (n=5):      ${warmStats.median.toFixed(4)} ms median`);
+    console.log(`  • Warm Checkout (n=${trialCount}):      ${warmStats.median.toFixed(4)} ms median`);
     console.log(`  • Measured Speedup: Warm checkout is ${warmVsColdRatio}x faster than cold provisioning (${warmVsColdReductionPct}% latency eliminated).`);
     console.log(`  • Degradation finding: When pool is depleted, allocation falls back to ~${fallbackStats.median.toFixed(0)} ms on-demand container boot without throwing or deadlocking.`);
 

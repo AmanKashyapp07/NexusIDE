@@ -1,11 +1,11 @@
 {
   "benchmark": "NexusIDE Benchmark Suite Summary",
   "tier": "Multi-Tier (A/B/C/D)",
-  "timestamp": "2026-12-19T13:01:24.497Z",
-  "gitSha": "86ba720",
+  "timestamp": "2026-12-21T16:56:06.825Z",
+  "gitSha": "524d699",
   "mode": "full",
   "environment": {
-    "timestamp": "2026-12-19T13:00:54.771Z",
+    "timestamp": "2026-12-21T16:55:27.562Z",
     "os": {
       "platform": "darwin",
       "release": "27.2.0",
@@ -13,7 +13,7 @@
       "cpus": 10,
       "cpuModel": "Apple M4",
       "totalMemoryGb": 16,
-      "freeMemoryGb": 0.1
+      "freeMemoryGb": 0.15
     },
     "runtime": {
       "node": "v20.20.0",
@@ -25,8 +25,8 @@
         "available": true,
         "version": "29.9.3",
         "socket": "/Users/amankashyap/.docker/run/docker.sock",
-        "containers": 1,
-        "images": 1
+        "containers": 128,
+        "images": 2
       },
       "redis": {
         "available": true,
@@ -58,7 +58,7 @@
       "name": "cursor-codec",
       "status": "PASS",
       "exitCode": 0,
-      "durationMs": 2871,
+      "durationMs": 4454,
       "tier": "Tier D (Experimental Prototype Microbenchmark - Non-Production)",
       "warnings": [
         "EXPERIMENTAL PROTOTYPE: 8-byte codec uses a 16-bit user hash (7.28% collision risk at 100 users) and is not wired into the live WebSocket collaboration channel."
@@ -68,7 +68,7 @@
       "name": "merkle-dag",
       "status": "PASS",
       "exitCode": 0,
-      "durationMs": 1458,
+      "durationMs": 2284,
       "tier": "Tier B (Production Implementation Algorithm Benchmark)",
       "warnings": []
     },
@@ -76,7 +76,7 @@
       "name": "terminal-buffer",
       "status": "PASS",
       "exitCode": 0,
-      "durationMs": 327,
+      "durationMs": 508,
       "tier": "Tier A (Live WebSocket TCP Transport) / Tier C (Emulated Backpressure)",
       "warnings": []
     },
@@ -84,7 +84,7 @@
       "name": "redis-writebehind",
       "status": "PASS",
       "exitCode": 0,
-      "durationMs": 475,
+      "durationMs": 542,
       "tier": "Tier A (Live Redis + Live PostgreSQL + Production Service)",
       "warnings": []
     },
@@ -92,7 +92,7 @@
       "name": "postgres-persistence",
       "status": "PASS",
       "exitCode": 0,
-      "durationMs": 490,
+      "durationMs": 503,
       "tier": "Tier B (PostgreSQL Infrastructure Benchmark: Direct SQL with Dedicated Pool)",
       "warnings": [
         "Evaluates raw DB engine capability with dedicated pool; application write coalescing is benchmarked in bench-redis-writebehind.ts."
@@ -102,7 +102,7 @@
       "name": "yjs-crdt",
       "status": "PASS",
       "exitCode": 0,
-      "durationMs": 826,
+      "durationMs": 1067,
       "tier": "Tier B (WSSharedDoc WS / Single-Host Redis Pub/Sub) / Tier D (In-Memory Microbenchmarks)",
       "warnings": [
         "Single-host evaluation; full multi-instance production clustering with HTTP upgrade auth was not evaluated."
@@ -112,7 +112,7 @@
       "name": "container-pool",
       "status": "PASS",
       "exitCode": 0,
-      "durationMs": 23242,
+      "durationMs": 29869,
       "tier": "Tier A (Warm/Fallback) / Tier B (Cold Baseline)",
       "warnings": []
     }
