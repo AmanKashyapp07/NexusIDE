@@ -7,6 +7,7 @@
 import { getPool } from '../db.js';
 import { log } from './logger.service.js';
 import { withDistributedLock } from './distributedLock.service.js';
+import { objectStorage } from './objectStorage.service.js';
 
 export interface CasGcStats {
   blobsPurged: number;
@@ -80,6 +81,10 @@ export class CASGarbageCollectorService {
             [blobHashes]
           );
           blobsPurged = deleteBlobsRes.rowCount || 0;
+
+          if (blobsPurged > 0 && objectStorage.isEnabled()) {
+            await objectStorage.deleteBlobs(blobHashes.map(h => h.trim()));
+          }
         }
       } catch (err) {
         log('🧹 CAS GC', `Blob GC info: ${err instanceof Error ? err.message : String(err)}`);
