@@ -1,18 +1,8 @@
 import { apiUrl } from '../lib/backendUrls';
+import type { SnapshotDTO, SnapshotFileDiffDTO } from '../../../shared/contracts';
 
-export interface Snapshot {
-  id: string;
-  label: string;
-  created_at: string;
-  created_by: string;
-}
-
-export interface SnapshotFile {
-  path: string;
-  language: string | null;
-  snapshot_content: string | null;
-  live_content: string | null;
-}
+export type Snapshot = SnapshotDTO;
+export type SnapshotFile = SnapshotFileDiffDTO;
 
 export async function createSnapshot(token: string, wsId: string, label: string): Promise<Snapshot> {
   const res = await fetch(apiUrl(`/workspace/${wsId}/snapshot`), {

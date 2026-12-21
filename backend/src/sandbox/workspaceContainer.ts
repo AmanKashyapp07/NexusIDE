@@ -12,6 +12,7 @@ import { existsSync, mkdirSync } from 'fs';
 import * as path from 'path';
 import type { WorkspaceContainerRef } from '../types/sandbox.types.js';
 import { featureFlags } from '../config/featureFlags.js';
+import { logCatch, logDebug, logError, logInfo } from '../services/logger.service.js';
 import {
    populateContainerWorkspace,
    runContainerSetupScripts,
@@ -63,9 +64,9 @@ async function ensureContainerCapacity(): Promise<boolean> {
    if (victim) {
       if (victim.cleanupTimeout) clearTimeout(victim.cleanupTimeout);
       activeWorkspaceContainers.delete(lruKey);
-      await victim.container.remove({ force: true }).catch(() => {});
+      await victim.container.remove({ force: true }).catch(logCatch('[WorkspaceContainer] LRU evict remove skipped:'));
       warmPoolManager.releaseTerminalContainer();
-      console.log(`[WorkspaceContainer] Evicted idle LRU container for workspace ${lruKey} (cap=${maxContainers})`);
+      logInfo('[WorkspaceContainer]', `Evicted idle LRU container for workspace ${lruKey} (cap=${maxContainers})`);
    }
    return true;
 }
@@ -90,7 +91,9 @@ export async function getOrCreateWorkspaceContainer(userId: string, workspaceId:
          try {
             await existingRef.container.unpause();
             existingRef.isPaused = false;
-         } catch {}
+         } catch (unpauseErr: unknown) {
+            logDebug('[WorkspaceContainer]', `Unpause skipped for ${key}:`, unpauseErr instanceof Error ? unpauseErr.message : String(unpauseErr));
+         }
       }
       existingRef.refCount++;
       existingRef.lastActivityMs = Date.now();
@@ -130,8 +133,11 @@ export async function getOrCreateWorkspaceContainer(userId: string, workspaceId:
    let containerIP: string | undefined;
    try {
       const info = await container.inspect();
-      containerIP = (info.NetworkSettings as any)?.IPAddress || (info.NetworkSettings?.Networks as any)?.bridge?.IPAddress || undefined;
-   } catch {}
+      const netSettings = info.NetworkSettings as { IPAddress?: string; Networks?: Record<string, { IPAddress?: string }> } | undefined;
+      containerIP = netSettings?.IPAddress || netSettings?.Networks?.bridge?.IPAddress || undefined;
+   } catch (inspectErr: unknown) {
+      logDebug('[WorkspaceContainer]', `Container inspect skipped for ${key}:`, inspectErr instanceof Error ? inspectErr.message : String(inspectErr));
+   }
 
    activeWorkspaceContainers.set(key, { container, id, refCount: 1, hostPort, containerIP, cleanupTimeout: null, lastActivityMs: Date.now() });
    return container;
@@ -156,7 +162,7 @@ export async function releaseWorkspaceContainer(userId: string, workspaceId: str
          const currentRef = activeWorkspaceContainers.get(key);
          if (currentRef && currentRef.refCount <= 0) {
             activeWorkspaceContainers.delete(key);
-            await currentRef.container.remove({ force: true }).catch(() => {});
+            await currentRef.container.remove({ force: true }).catch(logCatch('[WorkspaceContainer] Grace cleanup remove skipped:'));
             warmPoolManager.releaseTerminalContainer();
          }
       }, gracePeriod);
@@ -169,7 +175,7 @@ export async function cleanupAllWorkspaceContainers(): Promise<void> {
       if (ref.cleanupTimeout) {
          clearTimeout(ref.cleanupTimeout);
       }
-      await ref.container.remove({ force: true }).catch(() => {});
+      await ref.container.remove({ force: true }).catch(logCatch('[WorkspaceContainer] Shutdown remove skipped:'));
    }
    activeWorkspaceContainers.clear();
 }
@@ -210,11 +216,11 @@ export async function hibernateWorkspaceContainer(userId: string, workspaceId: s
    try {
       await ref.container.pause();
       ref.isPaused = true;
-      console.log(`[WorkspaceContainer] Hibernated container state for ${key}`);
+      logInfo('[WorkspaceContainer]', `Hibernated container state for ${key}`);
       return true;
    } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      console.error(`[WorkspaceContainer] Hibernation failed for ${key}:`, msg);
+      logError('[WorkspaceContainer]', `Hibernation failed for ${key}:`, msg);
       return false;
    }
 }
@@ -227,11 +233,11 @@ export async function unhibernateWorkspaceContainer(userId: string, workspaceId:
    try {
       await ref.container.unpause();
       ref.isPaused = false;
-      console.log(`[WorkspaceContainer] Un-hibernated container state for ${key}`);
+      logInfo('[WorkspaceContainer]', `Un-hibernated container state for ${key}`);
       return true;
    } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      console.error(`[WorkspaceContainer] Un-hibernation failed for ${key}:`, msg);
+      logError('[WorkspaceContainer]', `Un-hibernation failed for ${key}:`, msg);
       return false;
    }
 }
@@ -254,10 +260,10 @@ setInterval(async () => {
    const now = Date.now();
    for (const [key, ref] of activeWorkspaceContainers.entries()) {
       if (ref.lastActivityMs && now - ref.lastActivityMs > 30 * 60 * 1000) {
-         console.log(`[WorkspaceContainer] AFK Timeout exceeded for ${key}. Force destroying...`);
+         logInfo('[WorkspaceContainer]', `AFK Timeout exceeded for ${key}. Force destroying...`);
          if (ref.cleanupTimeout) clearTimeout(ref.cleanupTimeout);
          activeWorkspaceContainers.delete(key);
-         await ref.container.remove({ force: true }).catch(() => {});
+         await ref.container.remove({ force: true }).catch(logCatch('[WorkspaceContainer] AFK reaper remove skipped:'));
          warmPoolManager.releaseTerminalContainer();
       }
    }

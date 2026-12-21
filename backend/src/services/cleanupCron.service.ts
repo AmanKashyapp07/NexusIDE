@@ -63,8 +63,10 @@ export class CleanupCronService {
 
     // 4. Redis Cleanup: Evict stale presence keys
     try {
-      await redisPresenceService.clearWorkspacePresence('stale_cleanup_sweep').catch(() => {});
-    } catch {}
+      await redisPresenceService.clearWorkspacePresence('stale_cleanup_sweep');
+    } catch (err: unknown) {
+      log('🧹 CLEANUP', `Presence sweep skipped: ${err instanceof Error ? err.message : String(err)}`);
+    }
 
     // 5. VM Disk Maintenance: Sweep /tmp for stale execution & cache files older than 7 days
     try {
@@ -86,7 +88,9 @@ export class CleanupCronService {
                 }
                 tempFilesRemoved++;
               }
-            } catch {}
+            } catch (unlinkErr: unknown) {
+              log('🧹 CLEANUP', `Skipped tmp entry ${entry}: ${unlinkErr instanceof Error ? unlinkErr.message : String(unlinkErr)}`);
+            }
           }
         }
       }
@@ -115,11 +119,11 @@ export class CleanupCronService {
     const TWENTY_FOUR_HOURS = 24 * 60 * 60 * 1000;
     // Initial run after 5 minutes of server boot
     setTimeout(() => {
-      this.runFullSystemCleanup().catch(() => {});
+      this.runFullSystemCleanup().catch((err: unknown) => log('🧹 CLEANUP', `Initial cron failed: ${err instanceof Error ? err.message : String(err)}`));
     }, 5 * 60 * 1000).unref();
 
     return setInterval(() => {
-      this.runFullSystemCleanup().catch(() => {});
+      this.runFullSystemCleanup().catch((err: unknown) => log('🧹 CLEANUP', `Scheduled cron failed: ${err instanceof Error ? err.message : String(err)}`));
     }, TWENTY_FOUR_HOURS).unref();
   }
 }

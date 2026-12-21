@@ -12,6 +12,7 @@ import { snapshotRepository, SnapshotEntity } from '../repositories/snapshot.rep
 import { fileRepository } from '../repositories/file.repository.js';
 import { getPool } from '../db.js';
 import type { PoolClient, QueryResult } from 'pg';
+import { logCatch, logDebug, logWarn } from './logger.service.js';
 
 export interface SnapshotFileDiff {
    path: string;
@@ -72,12 +73,16 @@ export async function createSnapshot(workspaceId: string, userId: string, label?
                if (doc && typeof doc.executeSave === 'function') {
                   await doc.executeSave();
                }
-            } catch {}
+            } catch (docSaveErr: unknown) {
+               logWarn('[Snapshot]', `Pre-snapshot save failed for ${docName}:`, docSaveErr instanceof Error ? docSaveErr.message : String(docSaveErr));
+            }
          }
       }
       const { crdtWriteBehindService } = await import('./crdtWriteBehind.service.js');
-      await crdtWriteBehindService.flushAllDirtyBuffers().catch(() => {});
-   } catch {}
+      await crdtWriteBehindService.flushAllDirtyBuffers().catch(logCatch('[Snapshot] Write-behind flush skipped:'));
+   } catch (preFlushErr: unknown) {
+      logDebug('[Snapshot]', 'Pre-snapshot flush skipped:', preFlushErr instanceof Error ? preFlushErr.message : String(preFlushErr));
+   }
 
    const snapshotLabel = label?.trim() || `Snapshot ${new Date().toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`;
    return snapshotRepository.createSnapshotRecord(workspaceId, userId, snapshotLabel);
@@ -184,24 +189,28 @@ export async function restoreSnapshot(workspaceId: string, snapshotId: string): 
             await client.query('DELETE FROM file_updates WHERE file_id = $1', [targetFileId]);
             restoredFilesData.push({ fileId: targetFileId, content: restoredContent });
             filesToSyncToTerminal.push({ fileId: targetFileId, content: restoredContent });
-            deleteYjsStateFromCache(targetFileId).catch(() => {});
+            deleteYjsStateFromCache(targetFileId).catch(logCatch('[Snapshot] deleteYjsStateFromCache skipped:'));
             try {
                const { fileContentCache } = await import('../utils/redisCache.js');
                await fileContentCache.delete(targetFileId);
-            } catch {}
+            } catch (cacheErr: unknown) {
+               logDebug('[Snapshot]', `fileContentCache delete skipped for ${targetFileId}:`, cacheErr instanceof Error ? cacheErr.message : String(cacheErr));
+            }
          }
       }
 
       try {
          const { workspaceTreeCache } = await import('../utils/redisCache.js');
          await workspaceTreeCache.delete(workspaceId);
-      } catch {}
+      } catch (treeCacheErr: unknown) {
+         logDebug('[Snapshot]', `workspaceTreeCache delete skipped for ${workspaceId}:`, treeCacheErr instanceof Error ? treeCacheErr.message : String(treeCacheErr));
+      }
 
       await applyRestoredContentToLiveDocs(workspaceId, restoredFilesData);
       await client.query('COMMIT');
 
       for (const f of filesToSyncToTerminal) {
-         syncFileToTerminal(workspaceId, f.fileId, f.content).catch(() => {});
+         syncFileToTerminal(workspaceId, f.fileId, f.content).catch(logCatch('[Snapshot] Terminal file sync skipped:'));
       }
 
       getIO()?.to(`presence-${workspaceId}`).emit('snapshot-restored', { 
@@ -217,7 +226,7 @@ export async function restoreSnapshot(workspaceId: string, snapshotId: string): 
 
       return { success: true, label: snapCheck.label, restored_files: snapFiles.length };
    } catch (err) {
-      await client.query('ROLLBACK').catch(() => {});
+      await client.query('ROLLBACK').catch(logCatch('[Snapshot] Restore rollback skipped:'));
       throw err;
    } finally {
       client.release();

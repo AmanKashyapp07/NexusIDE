@@ -1,5 +1,6 @@
 import type { Server as SocketIOServer, Socket } from 'socket.io';
 import { redisPresenceService } from './redisPresence.service.js';
+import { logCatch, logDebug } from './logger.service.js';
 
 export interface PresenceMember {
    userId: string;
@@ -46,7 +47,7 @@ export function setupSocketPresenceHandlers(io: SocketIOServer, socket: Socket):
       workspacePresence.get(workspaceId)!.set(socket.id, member);
       
       // Sync with distributed Redis presence mesh
-      redisPresenceService.setUserPresence(workspaceId, socket.id, member).catch(() => {});
+      redisPresenceService.setUserPresence(workspaceId, socket.id, member).catch(logCatch('[Presence] setUserPresence failed:'));
 
       broadcastPresence(io, workspaceId);
       socket.emit('file-tree-update');
@@ -58,7 +59,7 @@ export function setupSocketPresenceHandlers(io: SocketIOServer, socket: Socket):
       const member = workspacePresence.get(wsId)?.get(socket.id);
       if (member) { 
          member.activeFileId = activeFileId; 
-         redisPresenceService.updateActiveFile(wsId, socket.id, activeFileId).catch(() => {});
+         redisPresenceService.updateActiveFile(wsId, socket.id, activeFileId).catch(logCatch('[Presence] updateActiveFile failed:'));
          broadcastPresence(io, wsId); 
       }
    });
@@ -79,8 +80,12 @@ export function setupSocketPresenceHandlers(io: SocketIOServer, socket: Socket):
       const user = socket.data.user as { id: string } | undefined;
       if (!user || !workspaceId) return;
       import('../sandbox/workspaceContainer.js').then(({ touchWorkspaceActivity }) => {
-         try { touchWorkspaceActivity(user.id, workspaceId); } catch {}
-      }).catch(() => {});
+         try {
+            touchWorkspaceActivity(user.id, workspaceId);
+         } catch (touchErr: unknown) {
+            logDebug('[Presence]', 'touchWorkspaceActivity failed:', touchErr instanceof Error ? touchErr.message : String(touchErr));
+         }
+      }).catch(logCatch('[Presence] workspaceContainer import failed:'));
    });
 
    socket.on('leave-workspace', () => {
@@ -89,7 +94,7 @@ export function setupSocketPresenceHandlers(io: SocketIOServer, socket: Socket):
          socket.leave(`presence-${wsId}`);
          workspacePresence.get(wsId)?.delete(socket.id);
          if (workspacePresence.get(wsId)?.size === 0) workspacePresence.delete(wsId);
-         redisPresenceService.removeUserPresence(wsId, socket.id).catch(() => {});
+         redisPresenceService.removeUserPresence(wsId, socket.id).catch(logCatch('[Presence] removeUserPresence failed:'));
          broadcastPresence(io, wsId);
          socket.data.presenceWorkspaceId = undefined;
       }
@@ -100,7 +105,7 @@ export function setupSocketPresenceHandlers(io: SocketIOServer, socket: Socket):
       if (wsId) {
          workspacePresence.get(wsId)?.delete(socket.id);
          if (workspacePresence.get(wsId)?.size === 0) workspacePresence.delete(wsId);
-         redisPresenceService.removeUserPresence(wsId, socket.id).catch(() => {});
+         redisPresenceService.removeUserPresence(wsId, socket.id).catch(logCatch('[Presence] removeUserPresence failed:'));
          broadcastPresence(io, wsId);
       }
    });

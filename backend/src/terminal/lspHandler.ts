@@ -5,6 +5,7 @@ import { getJwtSecret } from '../config/auth.js';
 import { getPool } from '../db.js';
 import { getOrCreateWorkspaceContainer, releaseWorkspaceContainer } from '../sandbox/workspaceContainer.js';
 import { extractDockerPayload } from '../utils/streamParser.utils.js';
+import { logCatch, logDebug } from '../services/logger.service.js';
 
 const IDLE_TIMEOUT_MS = 15 * 60 * 1000;
 
@@ -39,11 +40,16 @@ export async function handleLspConnection(ws: WebSocket, req: IncomingMessage): 
    const cleanup = async (): Promise<void> => {
       if (containerReleased) return;
       containerReleased = true;
-      if (execStream) { 
-         try { execStream.end(); execStream.destroy?.(); } catch {} 
+      if (execStream) {
+         try {
+            execStream.end();
+            execStream.destroy?.();
+         } catch (err: unknown) {
+            logDebug('[LSP]', 'Exec stream close error:', err instanceof Error ? err.message : String(err));
+         }
       }
       if (userId && workspaceId) {
-         await releaseWorkspaceContainer(userId, workspaceId).catch(() => {});
+         await releaseWorkspaceContainer(userId, workspaceId).catch(logCatch('[LSP] Container release skipped:'));
       }
    };
 

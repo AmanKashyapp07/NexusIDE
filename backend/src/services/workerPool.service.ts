@@ -38,9 +38,9 @@ export class WorkerPoolService {
   private taskQueue: Array<{
     payload: WorkerTaskPayload;
     resolve: (result: WorkerTaskResult) => void;
-    reject: (reason?: any) => void;
+    reject: (reason?: unknown) => void;
   }> = [];
-  private taskMap = new Map<string, { resolve: (result: WorkerTaskResult) => void; reject: (reason?: any) => void; workerIndex: number }>();
+  private taskMap = new Map<string, { resolve: (result: WorkerTaskResult) => void; reject: (reason?: unknown) => void; workerIndex: number }>();
   private nextTaskId = 1;
   private poolSize: number;
   private workerScriptPath: string;
@@ -113,7 +113,10 @@ export class WorkerPoolService {
     }
     try {
       this.workers[index]?.terminate();
-    } catch {}
+    } catch (err: unknown) {
+      // Worker may already be exited/terminated during recreation
+      void err;
+    }
     this.createWorker(index);
   }
 
@@ -204,7 +207,9 @@ export class WorkerPoolService {
   public terminate(): void {
     this.isTerminated = true;
     for (const worker of this.workers) {
-      worker.terminate().catch(() => {});
+      worker.terminate().catch((err: unknown) => {
+        console.warn('[WorkerPool] Worker terminate warning:', err instanceof Error ? err.message : String(err));
+      });
     }
     this.workers = [];
     this.idleWorkerIndices = [];

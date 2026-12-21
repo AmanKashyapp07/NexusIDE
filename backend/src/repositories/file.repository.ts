@@ -6,6 +6,7 @@
  */
 
 import { getPool } from '../db.js';
+import { logWarn } from '../services/logger.service.js';
 import type { QueryResultRow } from 'pg';
 import { workspaceTreeCache, invalidateWorkspaceTree } from '../utils/redisCache.js';
 
@@ -64,13 +65,19 @@ export class FileRepository {
             );
             for (const row of updatesRes.rows) {
                if (row.update) {
-                  try { Y.applyUpdate(ydoc, row.update); } catch {}
+                  try {
+                     Y.applyUpdate(ydoc, row.update);
+                  } catch (applyErr: unknown) {
+                     logWarn('[FileRepo]', `Skipping corrupt delta for file ${fileId}:`, applyErr instanceof Error ? applyErr.message : String(applyErr));
+                  }
                }
             }
             const ytext = ydoc.getText('monaco').toString();
             if (ytext) content = ytext;
             ydoc.destroy();
-         } catch {}
+         } catch (replayErr: unknown) {
+            logWarn('[FileRepo]', `Failed CRDT replay for file ${fileId}:`, replayErr instanceof Error ? replayErr.message : String(replayErr));
+         }
       }
       return content;
    }

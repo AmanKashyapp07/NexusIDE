@@ -166,7 +166,9 @@ export function setupWebSocketServer(server: http.Server): WebSocketServer {
          // EDGE CASE: Concurrent connection attempts during cleanup are safe because `pendingConns` tracking prevents premature eviction.
          ws.on('close', async () => {
             if (decodedUser?.id && workspaceId) {
-               releaseWorkspaceContainer(decodedUser.id, workspaceId)?.catch(() => {});
+               releaseWorkspaceContainer(decodedUser.id, workspaceId)?.catch((err: unknown) => {
+                  log('🔌 WS', `Container release skipped: ${err instanceof Error ? err.message : String(err)}`);
+               });
             }
 
             if (!docRef) return;

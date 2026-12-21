@@ -1,5 +1,6 @@
 import { getPool } from '../db.js';
 import { rbacCache, workspaceAuthCache, invalidateUserRbac, invalidateWorkspaceAuth } from '../utils/redisCache.js';
+import { logCatch } from '../services/logger.service.js';
 
 export interface WorkspaceEntity {
    id: string;
@@ -125,12 +126,12 @@ export class WorkspaceRepository {
          await client.query('DELETE FROM workspaces WHERE id = $1', [id]);
          await client.query('COMMIT');
       } catch (err) {
-         await client.query('ROLLBACK').catch(() => {});
+         await client.query('ROLLBACK').catch(logCatch('[WorkspaceRepo] Rollback skipped:'));
          throw err;
       } finally {
          client.release();
          // Invalidate Redis cache entries regardless of success/failure
-         await invalidateWorkspaceAuth(id).catch(() => {});
+         await invalidateWorkspaceAuth(id).catch(logCatch('[WorkspaceRepo] Auth cache invalidation skipped:'));
       }
    }
 

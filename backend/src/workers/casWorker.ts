@@ -94,8 +94,16 @@ function executeMergeYjsUpdates(updates: Uint8Array[], baseState?: Uint8Array | 
   }
 }
 
+interface WorkerIncomingPayload {
+  taskId: string;
+  type: 'BUILD_MERKLE_TREE' | 'MERGE_YJS_UPDATES';
+  files?: { path: string; content: string; language?: string | null }[];
+  updates?: Uint8Array[];
+  baseState?: Uint8Array | null;
+}
+
 if (parentPort) {
-  parentPort.on('message', (payload: any) => {
+  parentPort.on('message', (payload: WorkerIncomingPayload) => {
     const { taskId, type, files, updates, baseState } = payload;
     try {
       if (type === 'BUILD_MERKLE_TREE' && files) {

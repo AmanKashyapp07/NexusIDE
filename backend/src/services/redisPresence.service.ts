@@ -9,6 +9,7 @@
 
 import { redis } from '../utils/redisCache.js';
 import type { PresenceMember } from './socketPresence.service.js';
+import { logCatch } from './logger.service.js';
 
 const PRESENCE_KEY_PREFIX = 'ws:presence:';
 const PRESENCE_SYNC_PREFIX = 'presence:sync:';
@@ -38,7 +39,7 @@ export class RedisPresenceService {
             type: 'join',
             socketId,
             member: memberData
-         })).catch(() => {});
+         })).catch(logCatch('[RedisPresence] Publish join skipped:'));
       } catch (err: unknown) {
          const msg = err instanceof Error ? err.message : String(err);
          console.error(`[Redis Presence] Error setting presence: ${msg}`);
@@ -55,7 +56,7 @@ export class RedisPresenceService {
          await redis.publish(`${PRESENCE_SYNC_PREFIX}${workspaceId}`, JSON.stringify({
             type: 'leave',
             socketId
-         })).catch(() => {});
+         })).catch(logCatch('[RedisPresence] Publish leave skipped:'));
       } catch (err: unknown) {
          const msg = err instanceof Error ? err.message : String(err);
          console.error(`[Redis Presence] Error removing presence: ${msg}`);

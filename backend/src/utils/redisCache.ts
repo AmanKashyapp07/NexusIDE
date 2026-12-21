@@ -1,5 +1,6 @@
 import Redis from 'ioredis';
 import type { CacheStats, RedisMemoryStats } from '../types/cache.types.js';
+import { logDebug, logError, logInfo } from '../services/logger.service.js';
 
 const redis = new Redis({
    host: process.env.REDIS_HOST || 'localhost',
@@ -15,17 +16,17 @@ const redis = new Redis({
 });
 
 redis.on('connect', () => {
-   console.log('[Redis] Connected successfully');
+   logInfo('[Redis]', 'Connected successfully');
 });
 
 redis.on('error', (err: Error) => {
    if (!process.env.CI) {
-      console.error('[Redis] Connection error:', err.message);
+      logError('[Redis]', 'Connection error:', err.message);
    }
 });
 
 redis.on('ready', () => {
-   console.log('[Redis] Ready to accept commands');
+   logInfo('[Redis]', 'Ready to accept commands');
 });
 
 const inMemoryCache = new Map<string, { value: string; expiresAt: number }>();
@@ -276,22 +277,22 @@ export async function getRedisInfo(): Promise<RedisMemoryStats> {
 export async function closeRedis(): Promise<void> {
    try {
       await redis.quit();
-      console.log('[Redis] Connection closed gracefully');
+      logInfo('[Redis]', 'Connection closed gracefully');
    } catch (err) {
-      console.error('[Redis] Error closing connection:', err);
+      logError('[Redis]', 'Error closing connection:', err);
    }
 }
 
 if (process.env.NODE_ENV !== 'test') {
    setInterval(async () => {
-      console.log('[Cache Stats]', {
+      logDebug('[Cache Stats]', {
          fileContent: fileContentCache.stats(),
          yjsState: yjsStateCache.stats(),
          metadata: metadataCache.stats(),
          workspace: workspaceCache.stats(),
          redis: await getRedisInfo()
       });
-   }, 5 * 60 * 1000);
+   }, 5 * 60 * 1000).unref();
 }
 
 export { redis };

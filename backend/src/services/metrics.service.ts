@@ -114,7 +114,12 @@ export class MetricsService {
 
   destroy(): void {
     if (this.histogram) {
-      try { this.histogram.disable(); } catch {}
+      try {
+        this.histogram.disable();
+      } catch (err: unknown) {
+        // Ignore already-disabled EventLoopDelay histogram during teardown
+        void err;
+      }
       this.histogram = null;
     }
   }

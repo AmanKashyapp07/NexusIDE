@@ -275,7 +275,9 @@ export default function TerminalPanel({ workspaceId, userRole, isVisible, onCwdC
         if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
           try {
             wsRef.current.send(JSON.stringify({ type: 'heartbeat', workspaceId }));
-          } catch {}
+          } catch (err: unknown) {
+            console.debug('[TerminalPanel] Heartbeat send skipped:', err);
+          }
         }
       }
     }, 2 * 60 * 1000); // 2 minutes

@@ -1,15 +1,13 @@
+import type { AuthorInfo } from '../../../shared/contracts.js';
+
+export type { AuthorInfo };
+
 export interface CacheStats {
    size?: number | undefined;
    items?: number | undefined;
    hits?: number | undefined;
    misses?: number | undefined;
    hitRate: number;
-}
-
-export interface AuthorInfo {
-   userId: string;
-   username: string;
-   color: string;
 }
 
 export interface CachedYjsState {

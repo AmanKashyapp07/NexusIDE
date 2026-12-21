@@ -3,6 +3,9 @@ import { getJwtSecret } from '../config/auth.js';
 import jwt from 'jsonwebtoken';
 import axios from 'axios';
 import { userRepository } from '../repositories/user.repository.js';
+import { asyncHandler, BadRequestError, NotFoundError, UnauthorizedError } from '../utils/errors.js';
+import { asRecord, requireString } from '../utils/validate.js';
+import { logError } from '../services/logger.service.js';
 
 interface GitHubEmail {
    email: string;
@@ -23,7 +26,7 @@ router.get('/github', (_req, res) => {
    res.redirect(redirectUri);
 });
 
-router.get('/github/callback', async (req, res) => {
+router.get('/github/callback', asyncHandler(async (req, res) => {
    const GITHUB_CLIENT_ID = process.env.GITHUB_CLIENT_ID || '';
    const GITHUB_CLIENT_SECRET = process.env.GITHUB_CLIENT_SECRET || '';
    const code = req.query.code as string | undefined;
@@ -50,14 +53,14 @@ router.get('/github/callback', async (req, res) => {
       const userResponse = await axios.get<GitHubUserResponse>('https://api.github.com/user', {
          headers: { Authorization: `Bearer ${accessToken}` }
       });
-      
+
       const emailsResponse = await axios.get<GitHubEmail[]>('https://api.github.com/user/emails', {
          headers: { Authorization: `Bearer ${accessToken}` }
       });
 
       const githubUser = userResponse.data;
       const primaryEmail = emailsResponse.data.find(e => e.primary)?.email || emailsResponse.data[0]?.email;
-      
+
       if (!primaryEmail) {
          return res.status(400).send('GitHub email required');
       }
@@ -84,23 +87,20 @@ router.get('/github/callback', async (req, res) => {
       res.redirect(`${redirectBase}?token=${token}`);
    } catch (error: unknown) {
       const errObj = error as { response?: { data?: unknown }; message?: string };
-      console.error('GitHub Auth Error:', errObj.response?.data || errObj.message);
+      logError('[Auth]', 'GitHub Auth Error:', errObj.response?.data || errObj.message);
       res.status(500).send('Authentication failed');
    }
-});
+}));
 
-router.post('/test-login', async (req, res) => {
+router.post('/test-login', asyncHandler(async (req, res) => {
+   const body = asRecord(req.body);
+   if (typeof body.username !== 'string' || typeof body.password !== 'string' || !body.username || !body.password) {
+      throw new BadRequestError('Username and password required');
+   }
+   const username = requireString(body.username, 'Username', { min: 2, max: 30 });
+
+   const email = `${username.toLowerCase()}@test.local`;
    try {
-      const { username, password } = req.body as { username?: string; password?: string };
-      if (!username || !password) {
-         return res.status(400).json({ error: 'Username and password required' });
-      }
-
-      if (username.length < 2 || username.length > 30) {
-         return res.status(400).json({ error: 'Username must be 2-30 characters' });
-      }
-
-      const email = `${username.toLowerCase()}@test.local`;
       const dbUser = await userRepository.findByUsernameOrEmail(username, email);
       let userId: string;
 
@@ -117,38 +117,39 @@ router.post('/test-login', async (req, res) => {
       }
 
       const token = jwt.sign({ id: userId, username }, getJwtSecret(), { expiresIn: '7d' });
-
       res.json({ token, user: { id: userId, username } });
    } catch (error: unknown) {
-      const pgErr = error as { code?: string; message?: string };
+      const pgErr = error as { code?: string };
       if (pgErr.code === '23505') {
-         const dbUser = await userRepository.findByUsername(req.body.username as string);
+         const dbUser = await userRepository.findByUsername(username);
          if (dbUser) {
             const token = jwt.sign({ id: dbUser.id, username: dbUser.username }, getJwtSecret(), { expiresIn: '7d' });
             return res.json({ token, user: { id: dbUser.id, username: dbUser.username } });
          }
       }
-      console.error('Test login error:', pgErr.message);
-      res.status(500).json({ error: 'Login failed' });
+      throw error;
    }
-});
+}));
 
-router.get('/me', async (req, res) => {
+router.get('/me', asyncHandler(async (req, res) => {
+   const token = req.headers.authorization?.split(' ')[1];
+   if (!token) {
+      throw new UnauthorizedError('No token provided');
+   }
+
+   let decoded: { id: string };
    try {
-      const token = req.headers.authorization?.split(' ')[1];
-      if (!token) return res.status(401).json({ error: 'No token provided' });
-
-      const decoded = jwt.verify(token, getJwtSecret()) as { id: string };
-      
-      const user = await userRepository.findById(decoded.id);
-      if (!user) {
-         return res.status(404).json({ error: 'User not found' });
-      }
-
-      res.json({ user });
+      decoded = jwt.verify(token, getJwtSecret()) as { id: string };
    } catch {
-      res.status(401).json({ error: 'Invalid token' });
+      throw new UnauthorizedError('Invalid token');
    }
-});
+
+   const user = await userRepository.findById(decoded.id);
+   if (!user) {
+      throw new NotFoundError('User not found');
+   }
+
+   res.json({ user });
+}));
 
 export default router;

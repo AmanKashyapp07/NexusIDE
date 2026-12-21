@@ -1,6 +1,7 @@
 import Redis from 'ioredis';
 import * as Y from 'yjs';
 import type { AuthorInfo, CachedYjsState, YjsCacheStats } from '../types/cache.types.js';
+import { logCatch, logDebug, logError, logInfo } from '../services/logger.service.js';
 
 export type { CachedYjsState } from '../types/cache.types.js';
 
@@ -74,7 +75,7 @@ export async function getYjsStateFromCache(fileId: string): Promise<CachedYjsSta
 
       if (yjsStateBuffer) {
          if (yjsStateBuffer.length === 0) {
-            await deleteYjsStateFromCache(fileId).catch(() => {});
+            await deleteYjsStateFromCache(fileId).catch(logCatch('[YjsCache] Purge empty buffer skipped:'));
             return null;
          }
          try {
@@ -82,8 +83,8 @@ export async function getYjsStateFromCache(fileId: string): Promise<CachedYjsSta
             Y.applyUpdate(testDoc, yjsStateBuffer);
             testDoc.destroy();
          } catch (err) {
-            console.error('[YjsCache] Corrupt Yjs state in cache, purging:', err);
-            await deleteYjsStateFromCache(fileId).catch(() => {});
+            logError('[YjsCache]', 'Corrupt Yjs state in cache, purging:', err);
+            await deleteYjsStateFromCache(fileId).catch(logCatch('[YjsCache] Purge corrupt state skipped:'));
             return null;
          }
       }
@@ -105,7 +106,9 @@ export async function getYjsStateFromCache(fileId: string): Promise<CachedYjsSta
                      authorMap.set(clientId, info as AuthorInfo);
                   }
                }
-            } catch {}
+            } catch (parseErr: unknown) {
+               logDebug('[YjsCache]', 'Failed to parse fallback author map:', parseErr instanceof Error ? parseErr.message : String(parseErr));
+            }
          }
          return { yjsState: entry.state, authorMap };
       }
@@ -227,16 +230,16 @@ export async function closeYjsCache(): Promise<void> {
    try {
       if (redis) {
          await redis.quit();
-         console.log('[YjsCache] Redis connection closed');
+         logInfo('[YjsCache]', 'Redis connection closed');
       }
    } catch (err) {
-      console.error('[YjsCache] Error closing Redis:', err);
+      logError('[YjsCache]', 'Error closing Redis:', err);
    }
 }
 
 if (process.env.NODE_ENV !== 'test') {
    setInterval(async () => {
       const stats = await getYjsCacheStats();
-      console.log('[YjsCache Stats]', stats);
-   }, 10 * 60 * 1000);
+      logDebug('[YjsCache Stats]', stats);
+   }, 10 * 60 * 1000).unref();
 }

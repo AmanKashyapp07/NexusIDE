@@ -1,6 +1,7 @@
 import type Docker from 'dockerode';
 import tar from 'tar-stream';
 import type { QueryResultRow } from 'pg';
+import { logCatch } from '../services/logger.service.js';
 
 export const RUN_SCRIPT = `#!/bin/sh
 if [ -z "$1" ]; then echo "Usage: run <filename>"; exit 1; fi
@@ -69,5 +70,5 @@ export async function runContainerSetupScripts(
    const installExec = await container.exec({ 
       Cmd: ['sh', '-c', `cd ${wsContainerPath} && if [ -f package.json ] && [ ! -d node_modules ]; then npm install; fi`] 
    });
-   installExec.start({ Detach: true, hijack: false }).catch(() => {});
+   installExec.start({ Detach: true, hijack: false }).catch(logCatch('[ContainerLifecycle] Background npm install skipped:'));
 }

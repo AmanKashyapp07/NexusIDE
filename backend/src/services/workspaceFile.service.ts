@@ -4,6 +4,8 @@ import { getIO } from '../socket.js';
 import { parseConflicts } from '../utils/conflictParser.js';
 import { fileRepository, FileEntity } from '../repositories/file.repository.js';
 import { getPool } from '../db.js';
+import { logCatch, logDebug, logWarn } from './logger.service.js';
+import type { YTextInternalNode, YTextWithInternalStart } from '../../../shared/contracts.js';
 
 export async function getWorkspaceFiles(workspaceId: string): Promise<FileEntity[]> {
    return fileRepository.getWorkspaceFiles(workspaceId);
@@ -36,10 +38,10 @@ export async function createWorkspaceFile(
    fileRepository.findFilePath(workspaceId, newFile.id).then(filePath => {
       if (filePath) {
          type === 'directory' 
-            ? syncFolderToTerminal(workspaceId, filePath).catch(() => {}) 
-            : syncFileToTerminal(workspaceId, newFile.id, '').catch(() => {});
+            ? syncFolderToTerminal(workspaceId, filePath).catch(logCatch('[WorkspaceFile] syncFolderToTerminal skipped:'))
+            : syncFileToTerminal(workspaceId, newFile.id, '').catch(logCatch('[WorkspaceFile] syncFileToTerminal skipped:'));
       }
-   }).catch(() => {});
+   }).catch(logCatch('[WorkspaceFile] findFilePath skipped:'));
 
    getIO()?.to(`presence-${workspaceId}`).emit('file-tree-update');
    getIO()?.to(`presence-${workspaceId}`).emit('file-created', { file: newFile });
@@ -78,7 +80,7 @@ export function extractSnapshotFromYText(ytext: Y.Text): { text: string; authorR
    let runStart = 0;
    let runClient = -1;
 
-   let node: any = (ytext as any)._start;
+   let node: YTextInternalNode | null = (ytext as unknown as YTextWithInternalStart)._start ?? null;
    while (node !== null) {
       if (!node.deleted) {
          const content = node.content?.getContent?.();
@@ -158,7 +160,9 @@ export async function getFileHistory(
       if (file?.author_map) {
          Object.assign(authorMap, file.author_map);
       }
-   } catch {}
+   } catch (err: unknown) {
+      logDebug('[WorkspaceFile]', `author_map fetch skipped for ${fileId}:`, err instanceof Error ? err.message : String(err));
+   }
 
    try {
       const docName = `${workspaceId}-${fileId}`;
@@ -170,13 +174,14 @@ export async function getFileHistory(
             authorMap[String(clientId)] = info;
          }
       }
-   } catch {
+   } catch (err: unknown) {
+      logDebug('[WorkspaceFile]', `liveDoc authorMap lookup skipped for ${fileId}:`, err instanceof Error ? err.message : String(err));
    }
 
    try {
       // INTENT: Flush pending Write-Behind Redis buffer into PostgreSQL before retrieving full history
       const { crdtWriteBehindService } = await import('./crdtWriteBehind.service.js');
-      await crdtWriteBehindService.flushFileBuffer(fileId).catch(() => {});
+      await crdtWriteBehindService.flushFileBuffer(fileId).catch(logCatch('[WorkspaceFile] flushFileBuffer skipped:'));
 
       const updatesResult = await fileRepository.getFileUpdates(fileId);
 
@@ -222,9 +227,13 @@ export async function getFileHistory(
                if (steps[steps.length - 1]?.text !== finalLiveSnap.text) {
                   steps.push({ stepIndex: steps.length, text: finalLiveSnap.text, authorRanges: finalLiveSnap.authorRanges });
                }
-            } catch {}
+            } catch (applyErr: unknown) {
+               logWarn('[WorkspaceFile]', `Live Yjs state merge failed for ${fileId}:`, applyErr instanceof Error ? applyErr.message : String(applyErr));
+            }
          }
-      } catch {}
+      } catch (regErr: unknown) {
+         logDebug('[WorkspaceFile]', `docsRegistry lookup skipped for ${fileId}:`, regErr instanceof Error ? regErr.message : String(regErr));
+      }
 
       const compositeYjsState = Buffer.from(Y.encodeStateAsUpdate(compositeDoc)).toString('base64');
       compositeDoc.destroy();
@@ -256,8 +265,10 @@ export async function updateFileContent(workspaceId: string, fileId: string, con
    await fileRepository.updateFileAndYjsState(fileId, content, yjsState, '{}');
    try {
       const { yjsStateCache } = await import('../utils/redisCache.js');
-      await yjsStateCache.delete(`${fileId}:history`).catch(() => {});
-   } catch {}
+      await yjsStateCache.delete(`${fileId}:history`).catch(logCatch('[WorkspaceFile] Cache delete skipped:'));
+   } catch (err: unknown) {
+      logDebug('[WorkspaceFile]', `Redis cache invalidation skipped for ${fileId}:`, err instanceof Error ? err.message : String(err));
+   }
    const { applyRestoredContentToLiveDocs } = await import('../docsRegistry.js');
    await applyRestoredContentToLiveDocs(workspaceId, [{ fileId, content }]);
 }
@@ -265,7 +276,7 @@ export async function updateFileContent(workspaceId: string, fileId: string, con
 export async function deleteWorkspaceFile(workspaceId: string, fileId: string): Promise<void> {
    const filePath = await fileRepository.findFilePath(workspaceId, fileId);
    await fileRepository.deleteFile(fileId, workspaceId);
-   if (filePath) syncDeleteToTerminal(workspaceId, filePath).catch(() => {});
+   if (filePath) syncDeleteToTerminal(workspaceId, filePath).catch(logCatch('[WorkspaceFile] syncDeleteToTerminal skipped:'));
    getIO()?.to(`presence-${workspaceId}`).emit('file-tree-update');
    getIO()?.to(`presence-${workspaceId}`).emit('file-deleted', { fileId, workspaceId });
 }
@@ -322,7 +333,7 @@ export async function resolveFileConflict(
       
       getIO()?.to(`presence-${workspaceId}`).emit('conflict-resolved', { workspaceId, fileId });
    } catch (err) {
-      await client.query('ROLLBACK').catch(() => {});
+      await client.query('ROLLBACK').catch(logCatch('[WorkspaceFile] Conflict rollback skipped:'));
       throw err;
    } finally {
       client.release();
