@@ -9,7 +9,7 @@
 
 import { redis } from '../utils/redisCache.js';
 import type { PresenceMember } from './socketPresence.service.js';
-import { logCatch } from './logger.service.js';
+import { logCatch, logError } from './logger.service.js';
 
 const PRESENCE_KEY_PREFIX = 'ws:presence:';
 const PRESENCE_SYNC_PREFIX = 'presence:sync:';
@@ -42,7 +42,7 @@ export class RedisPresenceService {
          })).catch(logCatch('[RedisPresence] Publish join skipped:'));
       } catch (err: unknown) {
          const msg = err instanceof Error ? err.message : String(err);
-         console.error(`[Redis Presence] Error setting presence: ${msg}`);
+         logError('[Redis Presence]', `Error setting presence: ${msg}`);
       }
    }
 
@@ -59,7 +59,7 @@ export class RedisPresenceService {
          })).catch(logCatch('[RedisPresence] Publish leave skipped:'));
       } catch (err: unknown) {
          const msg = err instanceof Error ? err.message : String(err);
-         console.error(`[Redis Presence] Error removing presence: ${msg}`);
+         logError('[Redis Presence]', `Error removing presence: ${msg}`);
       }
    }
 
@@ -100,7 +100,7 @@ export class RedisPresenceService {
          }
       } catch (err: unknown) {
          const msg = err instanceof Error ? err.message : String(err);
-         console.error(`[Redis Presence] Error updating active file: ${msg}`);
+         logError('[Redis Presence]', `Error updating active file: ${msg}`);
       }
    }
 
@@ -117,7 +117,7 @@ export class RedisPresenceService {
          }
       } catch (err: unknown) {
          const msg = err instanceof Error ? err.message : String(err);
-         console.error(`[Redis Presence] Error updating cursor: ${msg}`);
+         logError('[Redis Presence]', `Error updating cursor: ${msg}`);
       }
    }
 

@@ -8,6 +8,7 @@ import { getPool } from '../db.js';
 import { log } from './logger.service.js';
 import { withDistributedLock } from './distributedLock.service.js';
 import { objectStorage } from './objectStorage.service.js';
+import { SNAPSHOT_CONSTANTS } from '../config/constants.js';
 
 export interface CasGcStats {
   blobsPurged: number;
@@ -15,16 +16,35 @@ export interface CasGcStats {
   reclaimedBytes: number;
 }
 
-const DEFAULT_GRACE_MINUTES = 5;
+const DEFAULT_GRACE_MINUTES = SNAPSHOT_CONSTANTS.GC_DEFAULT_GRACE_MINUTES;
+
+export interface CasGcDeps {
+  getPoolFn?: typeof getPool;
+  withLock?: typeof withDistributedLock;
+  deleteBlobs?: (hashes: string[]) => Promise<number>;
+  isObjectStorageEnabled?: () => boolean;
+}
 
 export class CASGarbageCollectorService {
+  private readonly getPoolFn: typeof getPool;
+  private readonly withLock: typeof withDistributedLock;
+  private readonly deleteBlobs: (hashes: string[]) => Promise<number>;
+  private readonly isObjectStorageEnabled: () => boolean;
+
+  constructor(deps: CasGcDeps = {}) {
+    this.getPoolFn = deps.getPoolFn ?? getPool;
+    this.withLock = deps.withLock ?? withDistributedLock;
+    this.deleteBlobs = deps.deleteBlobs ?? ((hashes) => objectStorage.deleteBlobs(hashes));
+    this.isObjectStorageEnabled = deps.isObjectStorageEnabled ?? (() => objectStorage.isEnabled());
+  }
+
   /**
    * Scans and hard-deletes orphaned git_blobs and git_trees older than `graceMinutes`
    * under a distributed lock so concurrent snapshot commits never race with sweeps.
    */
   async runGarbageCollection(graceMinutes: number = DEFAULT_GRACE_MINUTES): Promise<CasGcStats> {
-    const stats = await withDistributedLock('lock:cas:gc', 30000, async (): Promise<CasGcStats> => {
-      const pool = getPool();
+    const stats = await this.withLock('lock:cas:gc', SNAPSHOT_CONSTANTS.GC_LOCK_TTL_MS, async (): Promise<CasGcStats> => {
+      const pool = this.getPoolFn();
       let blobsPurged = 0;
       let treesPurged = 0;
       let reclaimedBytes = 0;
@@ -82,8 +102,8 @@ export class CASGarbageCollectorService {
           );
           blobsPurged = deleteBlobsRes.rowCount || 0;
 
-          if (blobsPurged > 0 && objectStorage.isEnabled()) {
-            await objectStorage.deleteBlobs(blobHashes.map(h => h.trim()));
+          if (blobsPurged > 0 && this.isObjectStorageEnabled()) {
+            await this.deleteBlobs(blobHashes.map(h => h.trim()));
           }
         }
       } catch (err) {

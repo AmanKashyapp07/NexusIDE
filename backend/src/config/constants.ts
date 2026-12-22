@@ -1,0 +1,33 @@
+/**
+ * Centralized operational constants for NexusIDE backend.
+ * Keeps SLA knobs, TTLs, and cache/batch limits in one auditable place.
+ */
+
+export const TERMINAL_CONSTANTS = {
+   WRITE_COOLDOWN_MS: 3000,
+   MAX_PATH_CACHE_SIZE: 5000,
+   WATCHER_INITIAL_DELAY_MS: 3000,
+   WATCHER_POLL_INTERVAL_MS: 1500,
+   WATCHER_MAX_FILE_SIZE_BYTES: 1 * 1024 * 1024,
+   WATCHER_MAX_DEPTH: 5,
+   WATCHER_SETTLE_DELAY_MS: 150,
+   NPM_INSTALL_DEBOUNCE_MS: 2000,
+} as const;
+
+export const WRITE_BEHIND_CONSTANTS = {
+   BUFFER_TTL_SECONDS: 3600,
+   FLUSH_LOCK_TTL_MS: 5000,
+   FLUSH_BATCH_SIZE: 10,
+   DEFAULT_INTERVAL_MS: 1000,
+} as const;
+
+export const SANDBOX_CONSTANTS = {
+   GRACE_PERIOD_PROD_MS: 300000,
+   GRACE_PERIOD_TEST_MS: 5000,
+} as const;
+
+export const SNAPSHOT_CONSTANTS = {
+   MAX_COMMITS_PER_WORKSPACE: 10,
+   GC_LOCK_TTL_MS: 30000,
+   GC_DEFAULT_GRACE_MINUTES: 5,
+} as const;

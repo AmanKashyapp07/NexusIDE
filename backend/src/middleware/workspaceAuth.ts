@@ -1,6 +1,7 @@
 import type { Response, NextFunction } from 'express';
 import type { AuthRequest } from './auth.js';
 import { workspaceRepository } from '../repositories/workspace.repository.js';
+import { logError } from '../services/logger.service.js';
 
 export type CollaboratorRole = 'viewer' | 'editor' | 'admin';
 
@@ -54,7 +55,7 @@ export const requireWorkspaceRole = (minRole: CollaboratorRole) => {
          next();
          
       } catch (error: unknown) {
-         console.error('[Auth] Workspace Middleware Error:', error);
+         logError('[Auth]', 'Workspace Middleware Error:', error);
          res.status(500).json({ error: 'Internal Server Error' });
       }
    };

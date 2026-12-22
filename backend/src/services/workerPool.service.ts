@@ -9,6 +9,7 @@ import path from 'path';
 import os from 'os';
 import { pathToFileURL } from 'url';
 import type { MerkleDAG } from './cas.service.js';
+import { logError, logWarn } from './logger.service.js';
 
 export type WorkerTaskType = 'BUILD_MERKLE_TREE' | 'MERGE_YJS_UPDATES';
 
@@ -81,7 +82,7 @@ export class WorkerPoolService {
       });
 
       worker.on('error', (err) => {
-        console.error(`[WorkerPool] Worker ${index} error:`, err);
+        logError('[WorkerPool]', `Worker ${index} error:`, err);
         for (const [taskId, entry] of this.taskMap.entries()) {
           if (entry.workerIndex === index) {
             this.taskMap.delete(taskId);
@@ -93,7 +94,7 @@ export class WorkerPoolService {
 
       worker.on('exit', (code) => {
         if (!this.isTerminated && code !== 0) {
-          console.warn(`[WorkerPool] Worker ${index} exited with code ${code}`);
+          logWarn('[WorkerPool]', `Worker ${index} exited with code ${code}`);
           this.recreateWorker(index);
         }
       });
@@ -101,7 +102,7 @@ export class WorkerPoolService {
       this.workers[index] = worker;
       this.idleWorkerIndices.push(index);
     } catch (err) {
-      console.error(`[WorkerPool] Failed to instantiate worker thread ${index}:`, err);
+      logError('[WorkerPool]', `Failed to instantiate worker thread ${index}:`, err);
     }
   }
 
@@ -166,7 +167,7 @@ export class WorkerPoolService {
       }
       throw new Error('No Merkle DAG returned from worker thread');
     } catch (err) {
-      console.warn(`[WorkerPool] Offloaded buildMerkleTree failed, falling back to inline:`, err);
+      logWarn('[WorkerPool]', 'Offloaded buildMerkleTree failed, falling back to inline:', err);
       const { CASService } = await import('./cas.service.js');
       return CASService.buildMerkleTreeInline(files);
     }
@@ -187,7 +188,7 @@ export class WorkerPoolService {
       }
       throw new Error('No merged state returned from worker thread');
     } catch (err) {
-      console.warn(`[WorkerPool] Offloaded mergeYjsUpdates failed, falling back to inline:`, err);
+      logWarn('[WorkerPool]', 'Offloaded mergeYjsUpdates failed, falling back to inline:', err);
       const Y = await import('yjs');
       const doc = new Y.Doc({ gc: false });
       if (baseState && baseState.length > 0) {
@@ -208,7 +209,7 @@ export class WorkerPoolService {
     this.isTerminated = true;
     for (const worker of this.workers) {
       worker.terminate().catch((err: unknown) => {
-        console.warn('[WorkerPool] Worker terminate warning:', err instanceof Error ? err.message : String(err));
+        logWarn('[WorkerPool]', 'Worker terminate warning:', err instanceof Error ? err.message : String(err));
       });
     }
     this.workers = [];

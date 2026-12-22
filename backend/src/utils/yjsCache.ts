@@ -1,33 +1,11 @@
-import Redis from 'ioredis';
 import * as Y from 'yjs';
 import type { AuthorInfo, CachedYjsState, YjsCacheStats } from '../types/cache.types.js';
-import { logCatch, logDebug, logError, logInfo } from '../services/logger.service.js';
+import { logCatch, logDebug, logError } from '../services/logger.service.js';
+import { redis, scanKeys, unlinkKeys } from './redisCache.js';
 
 export type { CachedYjsState } from '../types/cache.types.js';
 
-let redis: Redis;
-
-function getRedis(): Redis {
-   if (!redis) {
-      redis = new Redis({
-         host: process.env.REDIS_HOST || 'localhost',
-         port: parseInt(process.env.REDIS_PORT || '6379'),
-         password: process.env.REDIS_PASSWORD || undefined,
-         retryStrategy(times: number) {
-            const delay = Math.min(times * 50, 2000);
-            return delay;
-         },
-         maxRetriesPerRequest: 3,
-         enableReadyCheck: true,
-         lazyConnect: false,
-      });
-
-      redis.on('error', (err: Error) => {
-         if (!process.env.CI) {
-            console.error('[YjsCache] Redis error:', err.message);
-         }
-      });
-   }
+function getRedis() {
    return redis;
 }
 
@@ -69,7 +47,7 @@ export async function getYjsStateFromCache(fileId: string): Promise<CachedYjsSta
                }
             }
          } catch (err) {
-            console.error('[YjsCache] Failed to parse author map:', err);
+            logError('[YjsCache]', 'Failed to parse author map:', err);
          }
       }
 
@@ -188,8 +166,8 @@ export async function getYjsCacheStats(): Promise<YjsCacheStats> {
       }
 
       const [stateKeys, authorKeys] = await Promise.all([
-         client.keys('yjs:state:*'),
-         client.keys('yjs:author:*')
+         scanKeys('yjs:state:*'),
+         scanKeys('yjs:author:*')
       ]);
 
       return {
@@ -215,30 +193,32 @@ export async function clearYjsCache(): Promise<number> {
       const client = getRedis();
       if (client.status !== 'ready') return 0;
 
-      const keys = await client.keys('yjs:*');
+      const keys = await scanKeys('yjs:*');
       if (keys.length === 0) return 0;
       
-      const result = await client.del(...keys);
-      return result;
+      return await unlinkKeys(keys);
    } catch (err) {
-      console.error('[YjsCache] Failed to clear cache:', err);
+      logError('[YjsCache]', 'Failed to clear cache:', err);
       return 0;
    }
 }
 
 export async function closeYjsCache(): Promise<void> {
-   try {
-      if (redis) {
-         await redis.quit();
-         logInfo('[YjsCache]', 'Redis connection closed');
-      }
-   } catch (err) {
-      logError('[YjsCache]', 'Error closing Redis:', err);
+   // Shared Redis client is owned and closed by redisCache.closeRedis().
+   logDebug('[YjsCache]', 'Skipping dedicated Redis close (using shared client)');
+}
+
+let statsInterval: NodeJS.Timeout | null = null;
+
+export function stopYjsCacheStatsInterval(): void {
+   if (statsInterval) {
+      clearInterval(statsInterval);
+      statsInterval = null;
    }
 }
 
 if (process.env.NODE_ENV !== 'test') {
-   setInterval(async () => {
+   statsInterval = setInterval(async () => {
       const stats = await getYjsCacheStats();
       logDebug('[YjsCache Stats]', stats);
    }, 10 * 60 * 1000).unref();

@@ -19,9 +19,3 @@ export interface WorkspaceFilesMapResult {
    idToPath: Map<string, string>;
    fileDetails: Map<string, WorkspaceFileDetail>;
 }
-
-export interface LspConnectionParams {
-   workspaceId: string;
-   lang: string;
-   token: string;
-}

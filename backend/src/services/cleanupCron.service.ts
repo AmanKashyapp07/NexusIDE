@@ -76,7 +76,7 @@ export class CleanupCronService {
         const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
 
         for (const entry of entries) {
-          if (entry.startsWith('nexus_') || entry.startsWith('lsp_') || entry.endsWith('.log')) {
+          if (entry.startsWith('nexus_') || entry.endsWith('.log')) {
             const fullPath = path.join(tmpDir, entry);
             try {
               const stat = fs.statSync(fullPath);

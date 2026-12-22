@@ -1,6 +1,6 @@
 /**
  * Purpose: Low-level WebSocket server factory and connection broker.
- * High-Level Architecture: Intercepts Node.js HTTP 'upgrade' events to route incoming WebSockets to the correct subsystem (Yjs Collaboration Engine, Docker Terminal PTY, or Language Server Protocol LSP).
+ * High-Level Architecture: Intercepts Node.js HTTP 'upgrade' events to route incoming WebSockets to the correct subsystem (Yjs Collaboration Engine or Docker Terminal PTY).
  * Primary Trade-offs: Out-of-band JWT authentication over URL query parameters allows native browser WebSocket connections without header manipulation.
  * Complexity: O(1) connection setup and message routing per packet.
  */
@@ -13,9 +13,8 @@ import * as syncProtocol from 'y-protocols/sync';
 import * as awarenessProtocol from 'y-protocols/awareness';
 import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
-import { getPool } from '../db.js';
+import { workspaceRepository } from '../repositories/workspace.repository.js';
 import { handleTerminalConnection } from '../terminal/terminalHandler.js';
-import { handleLspConnection } from '../terminal/lspHandler.js';
 import { releaseWorkspaceContainer } from '../sandbox/workspaceContainer.js';
 import { getDocsMap } from '../docsRegistry.js';
 import { log } from './logger.service.js';
@@ -34,7 +33,7 @@ const pendingConns = new Map<string, number>();
 // =============================================================================
 
 // INTENT: Instantiate and attach a multi-protocol WebSocket server to an existing Node.js HTTP server.
-// WHY: Shares port 4000 across REST APIs, Socket.IO, Terminal PTY streams, LSP endpoints, and Yjs CRDT rooms.
+// WHY: Shares port 4000 across REST APIs, Socket.IO, Terminal PTY streams, and Yjs CRDT rooms.
 // INTERVIEW NOTES: `noServer: true` hands explicit control of HTTP upgrade handshakes back to custom routing logic.
 export function setupWebSocketServer(server: http.Server): WebSocketServer {
    const wss = new WebSocketServer({ noServer: true });
@@ -80,10 +79,9 @@ export function setupWebSocketServer(server: http.Server): WebSocketServer {
       try {
          const url = new URL(req.url || '', `http://${req.headers.host || 'localhost'}`);
          
-         // INTENT: Delegate terminal PTY and LSP requests to their specialized handlers.
-         // WHY: Isolates stream-based terminal/LSP protocols from Yjs binary CRDT sync protocol.
+         // INTENT: Delegate terminal PTY requests to their specialized handler.
+         // WHY: Isolates stream-based terminal protocol from Yjs binary CRDT sync protocol.
          if (url.pathname.startsWith('/terminal/') || url.pathname.startsWith('/ws/terminal/')) return await handleTerminalConnection(ws, req);
-         if (url.pathname.startsWith('/ws/lsp/') || url.pathname.startsWith('/lsp/')) return await handleLspConnection(ws, req);
 
          // INTENT: Extract and verify JWT authorization token from query params.
          // WHY: Standard browser WebSocket API does not support custom headers during initial handshake.
@@ -192,14 +190,14 @@ export function setupWebSocketServer(server: http.Server): WebSocketServer {
             }
          });
 
-         // INTENT: Database permission verification for workspace owner and collaborators.
-         const wsResult = await getPool().query('SELECT owner_id, is_public FROM workspaces WHERE id = $1', [workspaceId]);
-         if (!wsResult.rows.length) return ws.close(4044, 'Workspace not found');
+         // INTENT: L2-cached permission verification for workspace owner and collaborators.
+         const wsAuth = await workspaceRepository.findWorkspaceAuth(workspaceId);
+         if (!wsAuth) return ws.close(4044, 'Workspace not found');
 
-         role = wsResult.rows[0].owner_id === decodedUser.id ? 'admin' : null;
+         role = wsAuth.owner_id === decodedUser.id ? 'admin' : null;
          if (!role) {
-            const collabRes = await getPool().query('SELECT role FROM workspace_collaborators WHERE workspace_id = $1 AND user_id = $2', [workspaceId, decodedUser.id]);
-            role = collabRes.rows.length ? collabRes.rows[0].role : (wsResult.rows[0].is_public ? 'viewer' : null);
+            const collabRole = await workspaceRepository.findCollaboratorRole(workspaceId, decodedUser.id);
+            role = collabRole || (wsAuth.is_public ? 'viewer' : null);
          }
          if (!role) return ws.close(4403, 'Forbidden');
 

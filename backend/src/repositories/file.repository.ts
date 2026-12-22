@@ -195,10 +195,11 @@ export class FileRepository {
    }
 
    async updateFileAndYjsState(fileId: string, content: string, yjsState: Buffer, authorMapJson: string): Promise<void> {
-      await getPool().query(
-         'UPDATE files SET yjs_state = $1, content = $2, author_map = $3 WHERE id = $4',
-         [yjsState, content, authorMapJson, fileId]
-      );
+      await getPool().query({
+         name: 'nexus-update-yjs-state',
+         text: 'UPDATE files SET yjs_state = $1, content = $2, author_map = $3 WHERE id = $4',
+         values: [yjsState, content, authorMapJson, fileId],
+      });
    }
 
    async updateFileMetadata(fileId: string, name: string, parentId: string | null, language: string | null, workspaceId?: string): Promise<void> {

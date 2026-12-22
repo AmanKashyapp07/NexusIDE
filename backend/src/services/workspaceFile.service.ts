@@ -4,7 +4,7 @@ import { getIO } from '../socket.js';
 import { parseConflicts } from '../utils/conflictParser.js';
 import { fileRepository, FileEntity } from '../repositories/file.repository.js';
 import { getPool } from '../db.js';
-import { logCatch, logDebug, logWarn } from './logger.service.js';
+import { logCatch, logDebug, logError, logWarn } from './logger.service.js';
 import type { YTextInternalNode, YTextWithInternalStart } from '../../../shared/contracts.js';
 
 export async function getWorkspaceFiles(workspaceId: string): Promise<FileEntity[]> {
@@ -197,7 +197,7 @@ export async function getFileHistory(
                const stepSnap = extractSnapshotFromYText(compositeDoc.getText('monaco'));
                steps.push({ stepIndex: steps.length, text: stepSnap.text, authorRanges: stepSnap.authorRanges });
             } catch (e) {
-               console.error('[getFileHistory] Error applying update row:', e);
+               logError('[getFileHistory]', 'Error applying update row:', e);
             }
          }
       } else if (baseState && baseState.length > 0) {
@@ -209,7 +209,7 @@ export async function getFileHistory(
                steps.push({ stepIndex: steps.length, text: baseSnap.text, authorRanges: baseSnap.authorRanges });
             }
          } catch (e) {
-            console.error('[getFileHistory] Error applying baseState:', e);
+            logError('[getFileHistory]', 'Error applying baseState:', e);
          }
       }
 
@@ -246,7 +246,7 @@ export async function getFileHistory(
          steps,
       };
    } catch (err) {
-      console.error('[getFileHistory] Unexpected error:', err);
+      logError('[getFileHistory]', 'Unexpected error:', err);
       return {
          yjsState: baseState ? baseState.toString('base64') : undefined,
          authorMap,
@@ -310,7 +310,7 @@ export async function resolveFileConflict(
          await applyRestoredContentToLiveDocs(workspaceId, [{ fileId, content: resolvedContent }]);
       } catch (yjsErr: unknown) {
          const msg = yjsErr instanceof Error ? yjsErr.message : String(yjsErr);
-         console.error('[ConflictResolver] Yjs broadcast error (non-fatal):', msg);
+         logError('[ConflictResolver]', 'Yjs broadcast error (non-fatal):', msg);
       }
 
       const filePath = await fileRepository.findFilePath(workspaceId, fileId);
@@ -327,7 +327,7 @@ export async function resolveFileConflict(
                await exec.start({ Detach: true });
             }
          } catch (e: unknown) {
-            console.error('[ConflictResolver] git add failed:', e);
+            logError('[ConflictResolver]', 'git add failed:', e);
          }
       }
       

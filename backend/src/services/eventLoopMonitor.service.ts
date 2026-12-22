@@ -4,6 +4,7 @@
  */
 
 import { monitorEventLoopDelay } from 'perf_hooks';
+import { logWarn } from './logger.service.js';
 
 export class EventLoopMonitorService {
   private histogram = monitorEventLoopDelay({ resolution: 10 });
@@ -25,8 +26,9 @@ export class EventLoopMonitorService {
       const p99LagMs = this.histogram.percentile(99) / 1e6;
 
       if (maxLagMs > this.maxAllowedLagMs) {
-        console.warn(
-          `[EventLoop Guard] Backend Event Loop Lag SLA breached! Max: ${maxLagMs.toFixed(
+        logWarn(
+          '[EventLoop Guard]',
+          `Backend Event Loop Lag SLA breached! Max: ${maxLagMs.toFixed(
             2
           )}ms, p99: ${p99LagMs.toFixed(2)}ms (Threshold: ${this.maxAllowedLagMs}ms)`
         );

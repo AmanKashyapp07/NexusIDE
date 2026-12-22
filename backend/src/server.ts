@@ -26,6 +26,10 @@ import { setIO } from './socket.js';
 import { getPool } from './db.js';
 import { warmPoolManager } from './sandbox/pool.js';
 import { cleanupAllWorkspaceContainers } from './sandbox/workspaceContainer.js';
+import { stopAllTerminalWatchers } from './terminal/terminalWatcher.js';
+import { clearPendingNpmInstalls } from './terminal/terminalSync.js';
+import { stopRedisStatsInterval } from './utils/redisCache.js';
+import { stopYjsCacheStatsInterval } from './utils/yjsCache.js';
 import { getDocsMap } from './docsRegistry.js';
 import { log, logError, logWarn } from './services/logger.service.js';
 import { setupSocketPresenceHandlers } from './services/socketPresence.service.js';
@@ -101,7 +105,7 @@ app.use(errorHandler);
 const server = http.createServer(app);
 const docs = getDocsMap();
 
-// INTENT: Attach raw WebSocket server handlers for Yjs CRDTs, terminal PTYs, and LSP language server connections.
+// INTENT: Attach raw WebSocket server handlers for Yjs CRDTs and terminal PTY connections.
 setupWebSocketServer(server);
 
 // =============================================================================
@@ -180,6 +184,10 @@ if (process.env.NODE_ENV !== 'test') {
 // WHY: Prevents container leaks, tears down active Docker containers, flushes Redis write-behind buffers, and flushes database pool handles cleanly.
 const gracefulShutdown = async (): Promise<void> => {
    if (process.env.NODE_ENV !== 'test') {
+      stopAllTerminalWatchers();
+      clearPendingNpmInstalls();
+      stopRedisStatsInterval();
+      stopYjsCacheStatsInterval();
       if (featureFlags.workerMode !== 'api') {
          crdtWriteBehindService.stopWriteBehindWorker();
       }

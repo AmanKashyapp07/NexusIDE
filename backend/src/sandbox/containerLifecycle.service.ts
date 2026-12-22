@@ -1,7 +1,9 @@
+import { mkdir, writeFile } from 'fs/promises';
+import * as path from 'path';
 import type Docker from 'dockerode';
-import tar from 'tar-stream';
 import type { QueryResultRow } from 'pg';
 import { logCatch } from '../services/logger.service.js';
+import { resolveTargetInsideRoot } from '../utils/workspacePath.js';
 
 export const RUN_SCRIPT = `#!/bin/sh
 if [ -z "$1" ]; then echo "Usage: run <filename>"; exit 1; fi
@@ -23,35 +25,49 @@ export interface FileRecord extends QueryResultRow {
 }
 
 export async function populateContainerWorkspace(
-   container: Docker.Container,
-   wsContainerPath: string,
+   wsHostDir: string,
    files: FileRecord[]
 ): Promise<void> {
-   const pack = tar.pack();
+   const wsRoot = path.resolve(wsHostDir);
+   await mkdir(wsRoot, { recursive: true });
+
+   const dirTasks: Promise<unknown>[] = [];
+   const fileRecords: FileRecord[] = [];
+   const ensuredDirs = new Set<string>([wsRoot]);
+
    for (const file of files) {
       if (file.type === 'file') {
-         pack.entry({ name: file.path }, file.content || '');
+         fileRecords.push(file);
       } else {
-         pack.entry({ name: file.path, type: 'directory' });
+         const targetDir = resolveTargetInsideRoot(wsRoot, file.path);
+         if (!ensuredDirs.has(targetDir)) {
+            ensuredDirs.add(targetDir);
+            dirTasks.push(mkdir(targetDir, { recursive: true }));
+         }
       }
    }
-   pack.entry({ name: '.run.sh' }, RUN_SCRIPT);
-   pack.finalize();
 
-   const exec = await container.exec({ 
-      Cmd: ['tar', '-x', '-C', wsContainerPath], 
-      AttachStdin: true, 
-      AttachStdout: true, 
-      AttachStderr: true 
+   for (const file of fileRecords) {
+      const parentDir = path.dirname(resolveTargetInsideRoot(wsRoot, file.path));
+      if (!ensuredDirs.has(parentDir)) {
+         ensuredDirs.add(parentDir);
+         dirTasks.push(mkdir(parentDir, { recursive: true }));
+      }
+   }
+
+   if (dirTasks.length > 0) {
+      await Promise.all(dirTasks);
+   }
+
+   const writeTasks: Promise<unknown>[] = fileRecords.map((file) => {
+      const targetPath = resolveTargetInsideRoot(wsRoot, file.path);
+      return writeFile(targetPath, file.content || '', 'utf8');
    });
-   const stream = await exec.start({ hijack: true, stdin: true });
-   
-   await new Promise<void>((resolve, reject) => {
-      pack.pipe(stream);
-      stream.on('end', resolve);
-      stream.on('error', reject);
-      pack.on('error', reject);
-   });
+   writeTasks.push(
+      writeFile(path.join(wsRoot, '.run.sh'), RUN_SCRIPT, { encoding: 'utf8', mode: 0o755 })
+   );
+
+   await Promise.all(writeTasks);
 }
 
 export async function runContainerSetupScripts(

@@ -4,6 +4,7 @@ import type { PoolClient } from 'pg';
 import { CASService } from '../services/cas.service.js';
 import { logCatch, logWarn } from '../services/logger.service.js';
 import { objectStorage } from '../services/objectStorage.service.js';
+import { SNAPSHOT_CONSTANTS } from '../config/constants.js';
 
 async function loadBlobContents(
    runner: Pick<PoolClient, 'query'>,
@@ -132,11 +133,19 @@ export class SnapshotRepository {
          // 2. Build Merkle DAG & Compute Hashes
          const { rootTreeHash, blobsToInsert, treesToInsert } = await CASService.buildMerkleTree(files);
 
-         // 3. Bulk Insert Blobs — offload payloads to S3/MinIO when enabled, otherwise store inline BYTEA
+         // 3. Bulk Insert Blobs — offload only missing hashes to S3/MinIO (1 SQL check avoids N HeadObject calls)
          if (blobsToInsert.length > 0) {
             const s3Enabled = objectStorage.isEnabled();
             if (s3Enabled) {
-               await objectStorage.putBlobs(blobsToInsert);
+               const existingRes = await runner.query<{ hash: string }>(
+                  `SELECT hash FROM git_blobs WHERE hash = ANY($1::text[])`,
+                  [blobsToInsert.map(b => b.hash)]
+               );
+               const existingHashes = new Set(existingRes.rows.map(r => r.hash.trim()));
+               const newBlobs = blobsToInsert.filter(b => !existingHashes.has(b.hash));
+               if (newBlobs.length > 0) {
+                  await objectStorage.putBlobs(newBlobs);
+               }
             }
             await runner.query(
                `INSERT INTO git_blobs (hash, data, size_bytes)
@@ -187,7 +196,7 @@ export class SnapshotRepository {
                  SELECT id FROM git_commits
                  WHERE workspace_id = $1
                  ORDER BY created_at DESC
-                 LIMIT 10
+                 LIMIT ${SNAPSHOT_CONSTANTS.MAX_COMMITS_PER_WORKSPACE}
                )`,
             [workspaceId]
          );

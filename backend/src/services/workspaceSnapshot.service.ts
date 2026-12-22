@@ -66,20 +66,50 @@ export async function createSnapshot(workspaceId: string, userId: string, label?
    try {
       const { getDocsMap } = await import('../docsRegistry.js');
       const docs = getDocsMap();
+      const docPrefix = `${workspaceId}-`;
+      const activeFileIds = new Set<string>();
+      const saveTasks: Promise<void>[] = [];
+
       for (const [docName, docPromise] of docs.entries()) {
-         if (docName.startsWith(workspaceId)) {
-            try {
-               const doc = await docPromise;
-               if (doc && typeof doc.executeSave === 'function') {
-                  await doc.executeSave();
+         if (docName.startsWith(docPrefix)) {
+            const fileId = docName.slice(docPrefix.length);
+            if (fileId) activeFileIds.add(fileId);
+            saveTasks.push((async () => {
+               try {
+                  const doc = await docPromise;
+                  if (doc && typeof doc.executeSave === 'function') {
+                     await doc.executeSave();
+                  }
+               } catch (docSaveErr: unknown) {
+                  logWarn('[Snapshot]', `Pre-snapshot save failed for ${docName}:`, docSaveErr instanceof Error ? docSaveErr.message : String(docSaveErr));
                }
-            } catch (docSaveErr: unknown) {
-               logWarn('[Snapshot]', `Pre-snapshot save failed for ${docName}:`, docSaveErr instanceof Error ? docSaveErr.message : String(docSaveErr));
+            })());
+         }
+      }
+      if (saveTasks.length > 0) {
+         await Promise.all(saveTasks);
+      }
+
+      // Flush only remaining dirty write-behind buffers belonging to this workspace
+      const [{ redis }, { crdtWriteBehindService }] = await Promise.all([
+         import('../utils/redisCache.js'),
+         import('./crdtWriteBehind.service.js')
+      ]);
+      if (redis.status === 'ready') {
+         const dirtyIds = await redis.smembers('crdt:dirty_files');
+         if (dirtyIds.length > 0) {
+            const wsFiles = await fileRepository.getWorkspaceFiles(workspaceId);
+            const wsFileIds = new Set(wsFiles.filter(f => f.type === 'file').map(f => f.id));
+            const toFlush = dirtyIds.filter(id => wsFileIds.has(id) && !activeFileIds.has(id));
+            if (toFlush.length > 0) {
+               await Promise.all(
+                  toFlush.map(id =>
+                     crdtWriteBehindService.flushFileBuffer(id).catch(logCatch('[Snapshot] Write-behind flush skipped:'))
+                  )
+               );
             }
          }
       }
-      const { crdtWriteBehindService } = await import('./crdtWriteBehind.service.js');
-      await crdtWriteBehindService.flushAllDirtyBuffers().catch(logCatch('[Snapshot] Write-behind flush skipped:'));
    } catch (preFlushErr: unknown) {
       logDebug('[Snapshot]', 'Pre-snapshot flush skipped:', preFlushErr instanceof Error ? preFlushErr.message : String(preFlushErr));
    }
@@ -154,60 +184,86 @@ export async function restoreSnapshot(workspaceId: string, snapshotId: string): 
 
       const restoredFilesData: { fileId: string; content: string }[] = [];
       const filesToSyncToTerminal: { fileId: string; content: string }[] = [];
+      const targetFileIds: string[] = [];
+
+      // Pre-encode Y.Doc states before taking batch write locks
+      const updateIds: string[] = [];
+      const updateContents: string[] = [];
+      const updateStates: Buffer[] = [];
+      const missingFiles: { path: string; language: string | null; content: string; yjsState: Buffer }[] = [];
 
       for (const sf of snapFiles) {
          const liveId = livePathToId.get(sf.path);
          const restoredContent = sf.content ?? '';
-         
+
          const tempDoc = new Y.Doc();
-         const tempYText = tempDoc.getText('monaco');
-         tempYText.insert(0, restoredContent);
+         tempDoc.getText('monaco').insert(0, restoredContent);
          const newYjsState = Buffer.from(Y.encodeStateAsUpdate(tempDoc));
          tempDoc.destroy();
 
-         let targetFileId = liveId;
          if (liveId) {
-            await client.query(
-               'UPDATE files SET content = $1, yjs_state = $2, updated_at = NOW() WHERE id = $3',
-               [restoredContent, newYjsState, liveId]
-            );
+            updateIds.push(liveId);
+            updateContents.push(restoredContent);
+            updateStates.push(newYjsState);
+            targetFileIds.push(liveId);
+            restoredFilesData.push({ fileId: liveId, content: restoredContent });
+            filesToSyncToTerminal.push({ fileId: liveId, content: restoredContent });
          } else {
-            const lastSlashIndex = sf.path.lastIndexOf('/');
-            const dirPath = lastSlashIndex !== -1 ? sf.path.substring(0, lastSlashIndex) : '';
-            const fileName = lastSlashIndex !== -1 ? sf.path.substring(lastSlashIndex + 1) : sf.path;
-            
-            const parentId = await ensureDirectoryExists(client, workspaceId, dirPath);
-
-            const insertRes = await client.query<{ id: string }>(
-               'INSERT INTO files (workspace_id, name, type, parent_id, language, content, yjs_state) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id',
-               [workspaceId, fileName, 'file', parentId, sf.language || 'javascript', restoredContent, newYjsState]
-            );
-            targetFileId = insertRes.rows[0]!.id;
-         }
-         
-         if (targetFileId) {
-            await client.query('DELETE FROM file_updates WHERE file_id = $1', [targetFileId]);
-            restoredFilesData.push({ fileId: targetFileId, content: restoredContent });
-            filesToSyncToTerminal.push({ fileId: targetFileId, content: restoredContent });
-            deleteYjsStateFromCache(targetFileId).catch(logCatch('[Snapshot] deleteYjsStateFromCache skipped:'));
-            try {
-               const { fileContentCache } = await import('../utils/redisCache.js');
-               await fileContentCache.delete(targetFileId);
-            } catch (cacheErr: unknown) {
-               logDebug('[Snapshot]', `fileContentCache delete skipped for ${targetFileId}:`, cacheErr instanceof Error ? cacheErr.message : String(cacheErr));
-            }
+            missingFiles.push({ path: sf.path, language: sf.language, content: restoredContent, yjsState: newYjsState });
          }
       }
 
-      try {
-         const { workspaceTreeCache } = await import('../utils/redisCache.js');
-         await workspaceTreeCache.delete(workspaceId);
-      } catch (treeCacheErr: unknown) {
-         logDebug('[Snapshot]', `workspaceTreeCache delete skipped for ${workspaceId}:`, treeCacheErr instanceof Error ? treeCacheErr.message : String(treeCacheErr));
+      // Single batched UPDATE for all existing files
+      if (updateIds.length > 0) {
+         await client.query(
+            `UPDATE files AS f
+             SET content = v.content, yjs_state = v.yjs_state, updated_at = NOW()
+             FROM unnest($1::uuid[], $2::text[], $3::bytea[]) AS v(id, content, yjs_state)
+             WHERE f.id = v.id`,
+            [updateIds, updateContents, updateStates]
+         );
+      }
+
+      // Recreate any files that were deleted since the snapshot
+      for (const mf of missingFiles) {
+         const lastSlashIndex = mf.path.lastIndexOf('/');
+         const dirPath = lastSlashIndex !== -1 ? mf.path.substring(0, lastSlashIndex) : '';
+         const fileName = lastSlashIndex !== -1 ? mf.path.substring(lastSlashIndex + 1) : mf.path;
+
+         const parentId = await ensureDirectoryExists(client, workspaceId, dirPath);
+         const insertRes = await client.query<{ id: string }>(
+            'INSERT INTO files (workspace_id, name, type, parent_id, language, content, yjs_state) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id',
+            [workspaceId, fileName, 'file', parentId, mf.language || 'javascript', mf.content, mf.yjsState]
+         );
+         const newFileId = insertRes.rows[0]?.id;
+         if (newFileId) {
+            targetFileIds.push(newFileId);
+            restoredFilesData.push({ fileId: newFileId, content: mf.content });
+            filesToSyncToTerminal.push({ fileId: newFileId, content: mf.content });
+         }
+      }
+
+      // Single batched DELETE for all restored file update logs
+      if (targetFileIds.length > 0) {
+         await client.query('DELETE FROM file_updates WHERE file_id = ANY($1::uuid[])', [targetFileIds]);
       }
 
       await applyRestoredContentToLiveDocs(workspaceId, restoredFilesData);
       await client.query('COMMIT');
+
+      // Invalidate Redis caches in parallel AFTER commit so DB locks aren't held during network I/O
+      try {
+         const { fileContentCache, workspaceTreeCache } = await import('../utils/redisCache.js');
+         await Promise.all([
+            workspaceTreeCache.delete(workspaceId),
+            ...targetFileIds.flatMap(id => [
+               deleteYjsStateFromCache(id).catch(logCatch('[Snapshot] deleteYjsStateFromCache skipped:')),
+               fileContentCache.delete(id).catch(logCatch('[Snapshot] fileContentCache delete skipped:'))
+            ])
+         ]);
+      } catch (cacheErr: unknown) {
+         logDebug('[Snapshot]', `Post-restore cache invalidation skipped for ${workspaceId}:`, cacheErr instanceof Error ? cacheErr.message : String(cacheErr));
+      }
 
       for (const f of filesToSyncToTerminal) {
          syncFileToTerminal(workspaceId, f.fileId, f.content).catch(logCatch('[Snapshot] Terminal file sync skipped:'));

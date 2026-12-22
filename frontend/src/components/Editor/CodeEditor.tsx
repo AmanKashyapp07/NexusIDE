@@ -1,7 +1,6 @@
-import { useState, useCallback } from 'react';
+import { useCallback } from 'react';
 import Editor from '@monaco-editor/react';
 import type * as Monaco from 'monaco-editor';
-import { useLspClient, type LspStatus } from '../../hooks/useLspClient';
 import { useCodeEditorSetup, type AwarenessUser } from '../../hooks/useCodeEditorSetup';
 import { useBlameAnnotations } from '../../hooks/useBlameAnnotations';
 
@@ -43,8 +42,6 @@ export default function CodeEditor({
   jumpToUserId = null,
   onJumpComplete,
 }: CodeEditorProps) {
-  const [lspStatus, setLspStatus] = useState<LspStatus>('off');
-
   // Callback to sync Monaco scroll with blame sidebar
   const handleScrollSidebar = useCallback((scrollTop: number) => {
     if (blame.sidebarRef.current) {
@@ -77,18 +74,6 @@ export default function CodeEditor({
     ydoc: setup.ydoc,
     awarenessStates: setup.awarenessStates,
     authorMap,
-  });
-
-  // 3. LSP client hook
-  useLspClient({
-    workspaceId,
-    fileId,
-    filename: filename ?? fileId,
-    language,
-    readOnly,
-    editor: setup.editor,
-    monacoInstance: setup.monacoInstance,
-    onStatusChange: setLspStatus,
   });
 
   return (
@@ -220,28 +205,6 @@ export default function CodeEditor({
               <path strokeLinecap="round" strokeLinejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
             </svg>
             View Only
-          </div>
-        )}
-
-        {/* LSP Status Badge */}
-        {lspStatus !== 'off' && !readOnly && ['typescript', 'javascript', 'typescriptreact', 'javascriptreact', 'python'].includes(language) && (
-          <div
-            data-testid="lsp-status-badge"
-            data-lsp-status={lspStatus}
-            className={`absolute bottom-3 right-3 z-20 flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-semibold backdrop-blur-md border transition-all ${
-              lspStatus === 'ready'
-                ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
-                : lspStatus === 'connecting'
-                ? 'bg-blue-500/10 text-blue-400 border-blue-500/20'
-                : 'bg-red-500/10 text-red-400 border-red-500/20'
-            }`}
-          >
-            <span className={`h-1.5 w-1.5 rounded-full ${
-              lspStatus === 'ready'      ? 'bg-emerald-400'
-              : lspStatus === 'connecting' ? 'bg-blue-400 animate-pulse'
-              : 'bg-red-400'
-            }`} />
-            {lspStatus === 'ready' ? 'LSP' : lspStatus === 'connecting' ? 'LSP…' : 'LSP ✕'}
           </div>
         )}
       </div>

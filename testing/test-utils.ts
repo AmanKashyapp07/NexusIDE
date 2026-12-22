@@ -341,10 +341,6 @@ export async function createFileAndOpen(page: Page, filename: string) {
   await waitForEditorModel(page, filename);
 }
 
-export async function waitForLspStatus(page: Page, status: 'ready' | 'connecting' | 'error', timeout = 30000) {
-  await expect(page.locator('[data-testid="lsp-status-badge"]')).toHaveAttribute('data-lsp-status', status, { timeout });
-}
-
 export async function getMarkers(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const monaco = (window as any).monaco;
