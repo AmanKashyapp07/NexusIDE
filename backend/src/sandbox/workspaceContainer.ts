@@ -12,6 +12,7 @@ import { existsSync, mkdirSync } from 'fs';
 import * as path from 'path';
 import type { WorkspaceContainerRef } from '../types/sandbox.types.js';
 import { featureFlags } from '../config/featureFlags.js';
+import { SANDBOX_CONSTANTS } from '../config/constants.js';
 import { logCatch, logDebug, logError, logInfo } from '../services/logger.service.js';
 import {
    populateContainerWorkspace,
@@ -122,12 +123,12 @@ export async function getOrCreateWorkspaceContainer(userId: string, workspaceId:
 
    const wsContainerPath = `/workspaces/${workspaceId}`;
    
-   await populateContainerWorkspace(container, wsContainerPath, filesRes.rows);
+   await populateContainerWorkspace(wsHostDir, filesRes.rows);
 
    try {
       await runContainerSetupScripts(container, wsContainerPath);
    } catch (err) {
-      console.error(`[WorkspaceContainer] Setup failed for ${key}:`, err);
+      logError('[WorkspaceContainer]', `Setup failed for ${key}:`, err);
    }
 
    let containerIP: string | undefined;
@@ -157,7 +158,9 @@ export async function releaseWorkspaceContainer(userId: string, workspaceId: str
       if (ref.cleanupTimeout) {
          clearTimeout(ref.cleanupTimeout);
       }
-      const gracePeriod = process.env.NODE_ENV === 'test' || process.env.CI ? 5000 : 300000;
+      const gracePeriod = process.env.NODE_ENV === 'test' || process.env.CI
+         ? SANDBOX_CONSTANTS.GRACE_PERIOD_TEST_MS
+         : SANDBOX_CONSTANTS.GRACE_PERIOD_PROD_MS;
       ref.cleanupTimeout = setTimeout(async () => {
          const currentRef = activeWorkspaceContainers.get(key);
          if (currentRef && currentRef.refCount <= 0) {

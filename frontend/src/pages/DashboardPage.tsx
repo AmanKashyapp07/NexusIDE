@@ -261,7 +261,7 @@ export default function DashboardPage() {
                 </span>
               </div>
               <p className="text-zinc-300 leading-relaxed max-w-sm text-xs font-semibold">
-                A high-performance, real-time collaborative cloud IDE architecture powered by Yjs CRDTs, isolated Docker sandboxes, Linux PTY terminals, and streaming LSP intelligence.
+                A high-performance, real-time collaborative cloud IDE architecture powered by Yjs CRDTs, isolated Docker sandboxes, Linux PTY terminals, and SHA-256 Merkle snapshots.
               </p>
               <div className="flex items-center gap-3 pt-1">
                 <span className="flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-mono text-emerald-400 font-bold">
@@ -277,7 +277,6 @@ export default function DashboardPage() {
               <ul className="space-y-2 text-zinc-300 font-semibold">
                 <li><span className="hover:text-white transition-colors cursor-pointer">Yjs Binary CRDT Sync</span></li>
                 <li><span className="hover:text-white transition-colors cursor-pointer">Docker Container PTY</span></li>
-                <li><span className="hover:text-white transition-colors cursor-pointer">Streaming LSP Protocol</span></li>
                 <li><span className="hover:text-white transition-colors cursor-pointer">Merkle DAG CAS Engine</span></li>
                 <li><span className="hover:text-white transition-colors cursor-pointer">Redis 7 Pub/Sub Mesh</span></li>
                 <li><span className="hover:text-white transition-colors cursor-pointer">PostgreSQL 16 DB</span></li>

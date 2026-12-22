@@ -6,7 +6,8 @@ import { IncomingMessage } from 'http';
 import { WebSocket } from 'ws';
 import jwt from 'jsonwebtoken';
 import type Docker from 'dockerode';
-import { getPool } from '../db.js';
+import { workspaceRepository } from '../repositories/workspace.repository.js';
+import { userRepository } from '../repositories/user.repository.js';
 import { getJwtSecret } from '../config/auth.js';
 import { getOrCreateWorkspaceContainer, releaseWorkspaceContainer } from '../sandbox/workspaceContainer.js';
 import { TerminalStreamBuffer } from './terminalStreamBuffer.js';
@@ -20,15 +21,10 @@ interface DecodedUser {
    id: string;
 }
 
-interface DBWorkspace {
-   owner_id: string;
-   is_public: boolean;
-}
-
 interface DBUser {
-   github_token?: string;
-   username?: string;
-   email?: string;
+   github_token?: string | null;
+   username?: string | null;
+   email?: string | null;
 }
 
 interface PtyDuplexStream {
@@ -42,13 +38,23 @@ interface PtyDuplexStream {
    on: (event: string, cb: (...args: unknown[]) => void) => void;
 }
 
+async function runSetupExec(container: Docker.Container, cmd: string[]): Promise<void> {
+   const setupExec = await container.exec({ Cmd: cmd, AttachStdout: true, AttachStderr: true });
+   const setupStream = await setupExec.start({ hijack: true, stdin: false });
+   await new Promise<void>((resolve) => {
+      const done = () => resolve();
+      setupStream.once('end', done);
+      setupStream.once('error', done);
+      setupStream.resume();
+   });
+}
+
 async function buildAdminGitEnv(
    container: Docker.Container,
    userId: string,
    envVars: string[]
 ): Promise<void> {
-   const userRes = await getPool().query<DBUser>('SELECT github_token, username, email FROM users WHERE id = $1', [userId]);
-   const dbUser = userRes.rows[0];
+   const dbUser = (await userRepository.findById(userId)) as DBUser | null;
    const githubToken = dbUser?.github_token || '';
    const githubUsername = dbUser?.username || '';
    const githubEmail = dbUser?.email || '';
@@ -72,11 +78,7 @@ async function buildAdminGitEnv(
       const wrapper = '#!/bin/sh\ncase "$1" in\n  clone|config) /usr/bin/git "$@" ;;\n  commit|push|add|status|log|diff|pull|checkout) if [ ! -d .git ] && [ "$1" != "checkout" ]; then echo "Error: Not a git repository."; exit 1; fi; /usr/bin/git "$@" ;;\n  *) echo "Only clone, config, commit, push, add, status, log, diff, pull, checkout allowed." ; exit 1 ;;\nesac';
 
       try {
-         const setupExec = await container.exec({
-            Cmd: ['sh', '-c', `echo "${Buffer.from(askpass).toString('base64')}" | base64 -d > /tmp/git-askpass && chmod +x /tmp/git-askpass && echo "${Buffer.from(wrapper).toString('base64')}" | base64 -d > /tmp/git && chmod +x /tmp/git`]
-         });
-         await setupExec.start({ hijack: true, stdin: false });
-         await new Promise(res => setTimeout(res, 200));
+         await runSetupExec(container, ['sh', '-c', `echo "${Buffer.from(askpass).toString('base64')}" | base64 -d > /tmp/git-askpass && chmod +x /tmp/git-askpass && echo "${Buffer.from(wrapper).toString('base64')}" | base64 -d > /tmp/git && chmod +x /tmp/git`]);
          envVars.push('PATH=/tmp:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin');
       } catch (err: unknown) {
          logError('[Terminal]', 'Git setup failed:', err instanceof Error ? err.message : String(err));
@@ -86,11 +88,7 @@ async function buildAdminGitEnv(
 
    const blocker = '#!/bin/sh\necho "Error: Git commands are only available when signed in with a GitHub account."\nexit 1';
    try {
-      const setupExec = await container.exec({
-         Cmd: ['sh', '-c', `echo "${Buffer.from(blocker).toString('base64')}" | base64 -d > /tmp/git && chmod +x /tmp/git`]
-      });
-      await setupExec.start({ hijack: true, stdin: false });
-      await new Promise(res => setTimeout(res, 200));
+      await runSetupExec(container, ['sh', '-c', `echo "${Buffer.from(blocker).toString('base64')}" | base64 -d > /tmp/git && chmod +x /tmp/git`]);
       envVars.push('PATH=/tmp:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin');
    } catch (err: unknown) {
       logError('[Terminal]', 'Git blocker setup failed:', err instanceof Error ? err.message : String(err));
@@ -123,14 +121,13 @@ export async function handleTerminalConnection(ws: WebSocket, req: IncomingMessa
       userId = String(decodedUser?.id || '');
       if (!userId) return ws.close(4401, 'Invalid payload');
 
-      const wsResult = await getPool().query<DBWorkspace>('SELECT owner_id, is_public FROM workspaces WHERE id = $1', [workspaceId]);
-      if (!wsResult.rows.length) return ws.close(4404, 'Not found');
+      const workspace = await workspaceRepository.findWorkspaceAuth(workspaceId);
+      if (!workspace) return ws.close(4404, 'Not found');
 
-      const workspace = wsResult.rows[0]!;
       let userRole: TerminalRole | null = workspace.owner_id === userId ? 'admin' : null;
       if (!userRole) {
-         const collabRes = await getPool().query<{ role: TerminalRole }>('SELECT role FROM workspace_collaborators WHERE workspace_id = $1 AND user_id = $2', [workspaceId, userId]);
-         userRole = collabRes.rows.length ? collabRes.rows[0]!.role : (workspace.is_public ? 'viewer' : null);
+         const collabRole = await workspaceRepository.findCollaboratorRole(workspaceId, userId);
+         userRole = (collabRole as TerminalRole | null) ?? (workspace.is_public ? 'viewer' : null);
       }
       if (!userRole) return ws.close(4403, 'Forbidden');
 

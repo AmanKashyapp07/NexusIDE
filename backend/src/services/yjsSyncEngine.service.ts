@@ -11,7 +11,7 @@ import * as syncProtocol from 'y-protocols/sync';
 import * as awarenessProtocol from 'y-protocols/awareness';
 import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
-import { getPool } from '../db.js';
+import { fileRepository } from '../repositories/file.repository.js';
 import { getIO } from '../socket.js';
 import { syncFileToTerminal } from '../terminal/terminalHandler.js';
 import { getDocsMap } from '../docsRegistry.js';
@@ -177,16 +177,14 @@ export class WSSharedDoc extends Y.Doc {
       const message = encoding.toUint8Array(encoder);
       this.conns.forEach((_, conn) => this.send(conn, message));
 
-      // Fan-out to peer cluster pods (avoid re-publishing updates received from Redis)
+      // Fan-out, write-behind buffer, and debounced save only for local origins
+      // (avoids duplicate writes and DB saves on peer pods receiving updates from Redis Pub/Sub).
       if (origin !== 'redis') {
          publishYjsUpdate(this.name, update).catch(logCatch('[Yjs] Update publish skipped:'));
-      }
-
-      // Buffer raw delta in Redis Write-Behind Queue
-      crdtWriteBehindService.bufferCrdtUpdate(this.fileId, update).catch(logCatch('[Yjs] Write-behind buffer skipped:'));
-
-      if (this.dbLoaded) {
-         this.debouncer.recordEdit();
+         crdtWriteBehindService.bufferCrdtUpdate(this.fileId, update).catch(logCatch('[Yjs] Write-behind buffer skipped:'));
+         if (this.dbLoaded) {
+            this.debouncer.recordEdit();
+         }
       }
    }
 
@@ -204,13 +202,7 @@ export class WSSharedDoc extends Y.Doc {
          log('💾 SAVE', `Adaptive save doc=${this.name} (${content.length} chars, ${this.authorMap.size} authors)`);
          
          await withDistributedLock(`lock:file:${this.fileId}:save`, 8000, async () => {
-            // WHY: Named prepared statement — PostgreSQL caches the parse+plan tree under this name,
-            // eliminating repeated query planning on what fires ~every 800ms per active document.
-            await getPool().query({
-               name: 'nexus-update-yjs-state',
-               text: 'UPDATE files SET yjs_state = $1, content = $2, author_map = $3 WHERE id = $4',
-               values: [state, content, JSON.stringify(authorMapJson), this.fileId],
-            });
+            await fileRepository.updateFileAndYjsState(this.fileId, content, state, JSON.stringify(authorMapJson));
             
             // Flush any remaining buffered updates from Redis Write-Behind Queue
             await crdtWriteBehindService.flushFileBuffer(this.fileId).catch(logCatch('[Save] Write-behind flush skipped:'));
@@ -255,12 +247,7 @@ export class WSSharedDoc extends Y.Doc {
             Array.from(this.authorMap.entries()).map(([k, v]) => [String(k), v])
          );
          log('🔒 CLOSE', `Final save doc=${this.name} (${content.length} chars)`);
-         // WHY: Same named prepared statement as executeSave — reuses the cached plan.
-         await getPool().query({
-            name: 'nexus-update-yjs-state',
-            text: 'UPDATE files SET yjs_state = $1, content = $2, author_map = $3 WHERE id = $4',
-            values: [state, content, JSON.stringify(authorMapJson), this.fileId],
-         });
+         await fileRepository.updateFileAndYjsState(this.fileId, content, state, JSON.stringify(authorMapJson));
          
          // Synchronously flush Redis Write-Behind buffer before closing room
          await crdtWriteBehindService.flushFileBuffer(this.fileId).catch(logCatch('[Close] Write-behind flush skipped:'));
@@ -343,26 +330,20 @@ export async function getOrCreateDoc(docName: string): Promise<WSSharedDoc> {
          
          // INTENT: Redis cache miss fallback to PostgreSQL SELECT.
          if (!cacheHit) {
-            const res = await getPool().query<{ content: string; yjs_state: Buffer; author_map: Record<string, AuthorInfo> }>(
-               'SELECT content, yjs_state, author_map FROM files WHERE id = $1', 
-               [doc.fileId]
-            );
+            const fileRecord = await fileRepository.findFileById(doc.fileId, doc.workspaceId);
             
-            if (res.rows.length > 0) {
-               if (res.rows[0]!.yjs_state) {
-                  Y.applyUpdate(doc, res.rows[0]!.yjs_state);
+            if (fileRecord) {
+               if (fileRecord.yjs_state) {
+                  Y.applyUpdate(doc, fileRecord.yjs_state);
                }
-               if (doc.getText('monaco').length === 0 && res.rows[0]!.content) {
-                  doc.getText('monaco').insert(0, res.rows[0]!.content);
+               if (doc.getText('monaco').length === 0 && fileRecord.content) {
+                  doc.getText('monaco').insert(0, fileRecord.content);
                }
 
                // INTENT: Apply uncompacted incremental deltas from file_updates
                try {
-                  const updatesRes = await getPool().query<{ update: Buffer }>(
-                     'SELECT update FROM file_updates WHERE file_id = $1 ORDER BY seq ASC',
-                     [doc.fileId]
-                  );
-                  for (const row of updatesRes.rows) {
+                  const updates = await fileRepository.getFileUpdates(doc.fileId);
+                  for (const row of updates) {
                      if (row.update) {
                         try {
                            Y.applyUpdate(doc, row.update);
@@ -375,7 +356,7 @@ export async function getOrCreateDoc(docName: string): Promise<WSSharedDoc> {
                   log('📄 BIND', `Delta replay skipped for doc=${docName}: ${replayErr instanceof Error ? replayErr.message : String(replayErr)}`);
                }
                
-               const storedMap = res.rows[0]!.author_map;
+               const storedMap = fileRecord.author_map as Record<string, AuthorInfo> | null | undefined;
                if (storedMap && typeof storedMap === 'object') {
                   for (const [clientIdStr, info] of Object.entries(storedMap)) {
                      const clientId = Number(clientIdStr);
@@ -395,7 +376,6 @@ export async function getOrCreateDoc(docName: string): Promise<WSSharedDoc> {
          }
          
          doc.dbLoaded = true;
-         doc.debouncer.recordEdit();
       } catch (err: unknown) {
          const msg = err instanceof Error ? err.message : String(err);
          log('📄 BIND', `❌ DB error loading file: ${msg}`);

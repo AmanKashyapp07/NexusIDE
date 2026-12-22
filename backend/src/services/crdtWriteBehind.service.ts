@@ -8,10 +8,11 @@
  */
 
 import { redis } from '../utils/redisCache.js';
-import { getPool } from '../db.js';
+import { fileRepository } from '../repositories/file.repository.js';
 import { withDistributedLock } from './distributedLock.service.js';
 import { deleteYjsStateFromCache } from '../utils/yjsCache.js';
 import { logCatch, logDebug, logError, logInfo } from './logger.service.js';
+import { WRITE_BEHIND_CONSTANTS } from '../config/constants.js';
 import * as Y from 'yjs';
 
 const BUFFER_KEY_PREFIX = 'crdt:buffer:';
@@ -33,53 +34,71 @@ export interface FlushStats {
    elapsedMs: number;
 }
 
+export interface CrdtWriteBehindDeps {
+   redisClient?: typeof redis;
+   insertFileUpdate?: (fileId: string, update: Buffer) => Promise<void>;
+   invalidateCache?: (fileId: string) => Promise<boolean>;
+   withLock?: typeof withDistributedLock;
+}
+
 export class CrdtWriteBehindService {
    private workerTimer: NodeJS.Timeout | null = null;
    private isFlushing = false;
+   private readonly redisClient: typeof redis;
+   private readonly insertFileUpdate: (fileId: string, update: Buffer) => Promise<void>;
+   private readonly invalidateCache: (fileId: string) => Promise<boolean>;
+   private readonly withLock: typeof withDistributedLock;
+
+   constructor(deps: CrdtWriteBehindDeps = {}) {
+      this.redisClient = deps.redisClient ?? redis;
+      this.insertFileUpdate = deps.insertFileUpdate ?? ((fileId, update) => fileRepository.insertFileUpdate(fileId, update));
+      this.invalidateCache = deps.invalidateCache ?? deleteYjsStateFromCache;
+      this.withLock = deps.withLock ?? withDistributedLock;
+   }
 
    // INTENT: Ingest raw binary CRDT update into Redis List buffer in sub-millisecond RAM (< 0.3ms).
    // WHY: Raw Buffer storage avoids 2x hex overhead and bypasses immediate SQL INSERT on every keystroke.
    async bufferCrdtUpdate(fileId: string, update: Uint8Array | Buffer): Promise<void> {
-      if (redis.status !== 'ready') return;
+      if (this.redisClient.status !== 'ready') return;
       try {
          const bufferKey = `${BUFFER_KEY_PREFIX}${fileId}`;
          const payload = Buffer.isBuffer(update) ? update : Buffer.from(update);
 
-         const pipeline = redis.pipeline();
+         const pipeline = this.redisClient.pipeline();
          pipeline.rpush(bufferKey, payload);
          pipeline.sadd(DIRTY_FILES_KEY, fileId);
-         pipeline.expire(bufferKey, 3600); // 1-hour safety TTL
+         pipeline.expire(bufferKey, WRITE_BEHIND_CONSTANTS.BUFFER_TTL_SECONDS); // 1-hour safety TTL
          await pipeline.exec();
       } catch (err: unknown) {
          const msg = err instanceof Error ? err.message : String(err);
-         console.error(`[CRDT Write-Behind] Error buffering update for file ${fileId}: ${msg}`);
+         logError('[CRDT Write-Behind]', `Error buffering update for file ${fileId}: ${msg}`);
       }
    }
 
    // INTENT: Batch ingest array of binary CRDT updates into Redis List in a single atomic pipeline roundtrip (< 1ms).
    async bufferCrdtUpdatesBatch(fileId: string, updates: (Uint8Array | Buffer)[]): Promise<void> {
-      if (!updates || updates.length === 0 || redis.status !== 'ready') return;
+      if (!updates || updates.length === 0 || this.redisClient.status !== 'ready') return;
       try {
          const bufferKey = `${BUFFER_KEY_PREFIX}${fileId}`;
          const payloads = updates.map(u => (Buffer.isBuffer(u) ? u : Buffer.from(u)));
 
-         const pipeline = redis.pipeline();
+         const pipeline = this.redisClient.pipeline();
          pipeline.rpush(bufferKey, ...payloads);
          pipeline.sadd(DIRTY_FILES_KEY, fileId);
-         pipeline.expire(bufferKey, 3600);
+         pipeline.expire(bufferKey, WRITE_BEHIND_CONSTANTS.BUFFER_TTL_SECONDS);
          await pipeline.exec();
       } catch (err: unknown) {
          const msg = err instanceof Error ? err.message : String(err);
-         console.error(`[CRDT Write-Behind] Error batch buffering updates for file ${fileId}: ${msg}`);
+         logError('[CRDT Write-Behind]', `Error batch buffering updates for file ${fileId}: ${msg}`);
       }
    }
 
    // INTENT: Query current pending queue depth in Redis for a specific file.
    async getPendingBufferSize(fileId: string): Promise<number> {
-      if (redis.status !== 'ready') return 0;
+      if (this.redisClient.status !== 'ready') return 0;
       try {
          const bufferKey = `${BUFFER_KEY_PREFIX}${fileId}`;
-         return await redis.llen(bufferKey);
+         return await this.redisClient.llen(bufferKey);
       } catch {
          return 0;
       }
@@ -88,15 +107,15 @@ export class CrdtWriteBehindService {
    // INTENT: Drain and persist buffered updates for a single file into PostgreSQL under distributed lock.
    // WHY: Commits SQL INSERT BEFORE trimming the Redis list so mid-flush crashes never drop keystrokes.
    async flushFileBuffer(fileId: string): Promise<number> {
-      if (redis.status !== 'ready') return 0;
+      if (this.redisClient.status !== 'ready') return 0;
       const bufferKey = `${BUFFER_KEY_PREFIX}${fileId}`;
       const lockKey = `lock:crdt:flush:${fileId}`;
 
-      const res = await withDistributedLock(lockKey, 5000, async () => {
+      const res = await this.withLock(lockKey, WRITE_BEHIND_CONSTANTS.FLUSH_LOCK_TTL_MS, async () => {
          try {
-            const binaryUpdates = await redis.lrangeBuffer(bufferKey, 0, -1);
+            const binaryUpdates = await this.redisClient.lrangeBuffer(bufferKey, 0, -1);
             if (!binaryUpdates || binaryUpdates.length === 0) {
-               await redis.srem(DIRTY_FILES_KEY, fileId).catch(logCatch('[WriteBehind] SREM cleanup skipped:'));
+               await this.redisClient.srem(DIRTY_FILES_KEY, fileId).catch(logCatch('[WriteBehind] SREM cleanup skipped:'));
                return 0;
             }
 
@@ -113,16 +132,13 @@ export class CrdtWriteBehindService {
             }
 
             // Persist compound update FIRST; Redis entries stay intact if SQL throws
-            await getPool().query(
-               'INSERT INTO file_updates (file_id, update) VALUES ($1, $2)',
-               [fileId, mergedPayload]
-            );
+            await this.insertFileUpdate(fileId, mergedPayload);
 
             // Trim only the flushed count so any updates pushed concurrently are preserved
-            await redis.eval(ACK_FLUSH_SCRIPT, 2, bufferKey, DIRTY_FILES_KEY, String(binaryUpdates.length), fileId);
+            await this.redisClient.eval(ACK_FLUSH_SCRIPT, 2, bufferKey, DIRTY_FILES_KEY, String(binaryUpdates.length), fileId);
 
             try {
-               await deleteYjsStateFromCache(fileId);
+               await this.invalidateCache(fileId);
             } catch (cacheErr: unknown) {
                logDebug('[WriteBehind]', `Cache invalidation skipped for ${fileId}:`, cacheErr instanceof Error ? cacheErr.message : String(cacheErr));
             }
@@ -139,7 +155,7 @@ export class CrdtWriteBehindService {
 
    // INTENT: Background worker cycle that drains all dirty document buffers across the system.
    async flushAllDirtyBuffers(): Promise<FlushStats> {
-      if (this.isFlushing || redis.status !== 'ready') {
+      if (this.isFlushing || this.redisClient.status !== 'ready') {
          return { flushedFiles: 0, totalUpdates: 0, elapsedMs: 0 };
       }
 
@@ -149,13 +165,13 @@ export class CrdtWriteBehindService {
       let totalUpdates = 0;
 
       try {
-         const dirtyFileIds = await redis.smembers(DIRTY_FILES_KEY);
+         const dirtyFileIds = await this.redisClient.smembers(DIRTY_FILES_KEY);
          if (dirtyFileIds.length === 0) {
             return { flushedFiles: 0, totalUpdates: 0, elapsedMs: 0 };
          }
 
          // Flush dirty files concurrently in batches of 10
-         const BATCH_SIZE = 10;
+         const BATCH_SIZE = WRITE_BEHIND_CONSTANTS.FLUSH_BATCH_SIZE;
          for (let i = 0; i < dirtyFileIds.length; i += BATCH_SIZE) {
             const batch = dirtyFileIds.slice(i, i + BATCH_SIZE);
             const counts = await Promise.all(batch.map(fileId => this.flushFileBuffer(fileId)));
@@ -169,7 +185,7 @@ export class CrdtWriteBehindService {
          }
       } catch (err: unknown) {
          const msg = err instanceof Error ? err.message : String(err);
-         console.error(`[CRDT Write-Behind] Global flush error: ${msg}`);
+         logError('[CRDT Write-Behind]', `Global flush error: ${msg}`);
       } finally {
          this.isFlushing = false;
       }
@@ -183,7 +199,7 @@ export class CrdtWriteBehindService {
    }
 
    // INTENT: Start background periodic flush worker loop.
-   startWriteBehindWorker(intervalMs: number = 1000): NodeJS.Timeout {
+   startWriteBehindWorker(intervalMs: number = WRITE_BEHIND_CONSTANTS.DEFAULT_INTERVAL_MS): NodeJS.Timeout {
       if (this.workerTimer) {
          clearInterval(this.workerTimer);
       }

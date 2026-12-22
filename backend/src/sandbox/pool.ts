@@ -72,7 +72,7 @@ class WarmPoolManager {
          logInfo('[WarmPool]', 'Building terminal image...');
          const dockerfileContent = `FROM alpine:3.20
 RUN apk add --no-cache nodejs npm python3 py3-pip g++ gcc make libc-dev git curl bash tree jq zip unzip sqlite py3-numpy py3-pandas py3-requests py3-scipy py3-scikit-learn py3-matplotlib py3-beautifulsoup4
-RUN npm install -g typescript typescript-language-server pyright lodash axios express moment uuid chalk tailwindcss @tailwindcss/cli ts-node nodemon dotenv cors
+RUN npm install -g typescript lodash axios express moment uuid chalk tailwindcss @tailwindcss/cli ts-node nodemon dotenv cors
 RUN ARCH=$(uname -m) && \\
     if [ "$ARCH" = "x86_64" ]; then npm install -g @tailwindcss/oxide-linux-x64-musl; \\
     elif [ "$ARCH" = "aarch64" ] || [ "$ARCH" = "arm64" ]; then npm install -g @tailwindcss/oxide-linux-arm64-musl; fi
@@ -156,12 +156,12 @@ WORKDIR /app
 
       if (this.terminalPool.length === 0) {
          if (featureFlags.enableWarmPool) {
-            console.warn('[WarmPool] Terminal pool empty. Creating on-demand.');
+            logWarn('[WarmPool]', 'Terminal pool empty. Creating on-demand.');
          }
          try {
             const container = await this.createTerminalContainer();
             if (featureFlags.enableWarmPool) {
-               this.fillTerminalPool().catch((err: Error) => console.error('[WarmPool] Refill failed:', err.message));
+               this.fillTerminalPool().catch((err: Error) => logError('[WarmPool]', 'Refill failed:', err.message));
             }
             return container;
          } catch (err) {
@@ -172,7 +172,7 @@ WORKDIR /app
 
       const warmContainer = this.terminalPool.shift()!;
       if (featureFlags.enableWarmPool) {
-         this.fillTerminalPool().catch((err: Error) => console.error('[WarmPool] Refill failed:', err.message));
+         this.fillTerminalPool().catch((err: Error) => logError('[WarmPool]', 'Refill failed:', err.message));
       }
       return warmContainer;
    }
@@ -197,7 +197,7 @@ WORKDIR /app
       if (targetSize !== previousSize) {
          TERMINAL_POOL_SIZE = targetSize;
          if (targetSize > previousSize) {
-            this.fillTerminalPool().catch((err: Error) => console.error('[WarmPool] Resize failed:', err.message));
+            this.fillTerminalPool().catch((err: Error) => logError('[WarmPool]', 'Resize failed:', err.message));
          }
       }
    }

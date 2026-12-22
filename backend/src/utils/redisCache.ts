@@ -29,6 +29,28 @@ redis.on('ready', () => {
    logInfo('[Redis]', 'Ready to accept commands');
 });
 
+export async function scanKeys(pattern: string, count: number = 200): Promise<string[]> {
+   const keys: string[] = [];
+   let cursor = '0';
+   do {
+      const [nextCursor, batch] = await redis.scan(cursor, 'MATCH', pattern, 'COUNT', count);
+      cursor = nextCursor;
+      if (batch.length > 0) {
+         keys.push(...batch);
+      }
+   } while (cursor !== '0');
+   return keys;
+}
+
+export async function unlinkKeys(keys: string[], batchSize: number = 500): Promise<number> {
+   let total = 0;
+   for (let i = 0; i < keys.length; i += batchSize) {
+      const slice = keys.slice(i, i + batchSize);
+      total += await redis.unlink(...slice);
+   }
+   return total;
+}
+
 const inMemoryCache = new Map<string, { value: string; expiresAt: number }>();
 
 export class RedisCache<T = unknown> {
@@ -112,12 +134,11 @@ export class RedisCache<T = unknown> {
       if (redis.status !== 'ready') return 0;
       try {
          const fullPattern = `${this.prefix}:${pattern}`;
-         const keys = await redis.keys(fullPattern);
+         const keys = await scanKeys(fullPattern);
          
          if (keys.length === 0) return 0;
          
-         const result = await redis.del(...keys);
-         return result;
+         return await unlinkKeys(keys);
       } catch (err) {
          return 0;
       }
@@ -132,12 +153,12 @@ export class RedisCache<T = unknown> {
       }
       if (redis.status !== 'ready') return;
       try {
-         const keys = await redis.keys(`${this.prefix}:*`);
+         const keys = await scanKeys(`${this.prefix}:*`);
          if (keys.length > 0) {
-            await redis.del(...keys);
+            await unlinkKeys(keys);
          }
       } catch (err) {
-         console.error(`[Redis] Failed to clear cache:`, err);
+         logError('[Redis]', 'Failed to clear cache:', err);
       }
    }
 
@@ -283,8 +304,17 @@ export async function closeRedis(): Promise<void> {
    }
 }
 
+let statsInterval: NodeJS.Timeout | null = null;
+
+export function stopRedisStatsInterval(): void {
+   if (statsInterval) {
+      clearInterval(statsInterval);
+      statsInterval = null;
+   }
+}
+
 if (process.env.NODE_ENV !== 'test') {
-   setInterval(async () => {
+   statsInterval = setInterval(async () => {
       logDebug('[Cache Stats]', {
          fileContent: fileContentCache.stats(),
          yjsState: yjsStateCache.stats(),

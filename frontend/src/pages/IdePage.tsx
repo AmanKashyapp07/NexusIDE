@@ -4,26 +4,22 @@ import CodeEditor from '../components/Editor/CodeEditor';
 import Sidebar, { type AppFile } from '../components/Sidebar/Sidebar';
 import { useToast } from '../components/Toast/Toast';
 import CollaboratorsModal from '../components/Collaborators/CollaboratorsModal';
-import { Loader2, Code2, FileText, Folder, ChevronRight, Activity, GitBranch, History } from 'lucide-react';
+import { Loader2, Code2, FileText, Folder, ChevronRight, Activity, History } from 'lucide-react';
 import { io, type Socket } from 'socket.io-client';
 import { getSocketIoOptions } from '../lib/backendUrls';
 import { getNexusToken, removeNexusToken } from '../lib/tokenStorage';
 import SnapshotPanel from '../components/Snapshots/SnapshotPanel';
-import ConflictResolver from '../components/Conflict/ConflictResolver';
 import TimelapseReplayer from '../components/Editor/TimelapseReplayer';
 import IdeHeader from '../components/Ide/IdeHeader';
 import IdeTerminalPane from '../components/Ide/IdeTerminalPane';
 import { SIDEBAR_WIDTH, EDITOR_WIDTH_PERCENT } from '../constants/layout';
 import { fetchCurrentUser } from '../api/auth';
 import { fetchWorkspace, fetchWorkspaceFiles } from '../api/workspace';
-import { fetchFileHistory, fetchFileConflicts } from '../api/history';
+import { fetchFileHistory } from '../api/history';
 import { WorkspaceProvider, type UserRole } from '../context/WorkspaceContext';
 import { ConnectionProvider } from '../context/ConnectionContext';
 import { useWorkspaceFileOps } from '../hooks/useWorkspaceFileOps';
-import {
-  ENABLE_CONFLICT_RESOLVER,
-  ENABLE_TIMELAPSE,
-} from '../config/featureFlags';
+import { ENABLE_TIMELAPSE } from '../config/featureFlags';
 
 type ConnectionStatus = 'connected' | 'disconnected' | 'connecting';
 
@@ -65,8 +61,6 @@ function IdePage() {
   const [typingUsers, setTypingUsers] = useState<Set<string>>(new Set());
   const typingTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const [jumpToUserId, setJumpToUserId] = useState<string | null>(null);
-  const [hasConflicts, setHasConflicts] = useState(false);
-  const [showConflictResolver, setShowConflictResolver] = useState(false);
   const [isViewingTimelapse, setIsViewingTimelapse] = useState(false);
   const [authorMap, setAuthorMap] = useState<Record<string, { username: string; color: string }>>({});
   const [isBlameOpen, setIsBlameOpen] = useState(false);
@@ -205,9 +199,6 @@ function IdePage() {
       addToast(`Workspace restored to snapshot: "${label}"`, 'success');
       fetchFiles(urlWorkspaceId!);
     });
-    socket.on('conflict-resolved', ({ fileId }: { fileId: string }) => {
-      if (activeFileId === fileId) { setHasConflicts(false); addToast('Merge conflict resolved.', 'success'); }
-    });
     socket.on('user-typing', ({ userId }: { userId: string }) => {
       setTypingUsers(prev => new Set(prev).add(userId));
       const existing = typingTimersRef.current.get(userId);
@@ -224,16 +215,6 @@ function IdePage() {
   useEffect(() => {
     if (presenceSocketRef.current && activeFileId) {
       presenceSocketRef.current.emit('active-file-change', { activeFileId });
-      if (!ENABLE_CONFLICT_RESOLVER) return;
-      const checkConflicts = async () => {
-        if (!urlWorkspaceId) return;
-        try {
-          const token = getNexusToken();
-          const data = await fetchFileConflicts(token, urlWorkspaceId, activeFileId);
-          setHasConflicts(data.hasConflicts);
-        } catch (e) { console.error('Failed to check conflicts', e); }
-      };
-      checkConflicts();
     }
   }, [activeFileId, urlWorkspaceId]);
 
@@ -405,21 +386,6 @@ function IdePage() {
                   )}
                 </div>
 
-                {ENABLE_CONFLICT_RESOLVER && hasConflicts && (
-                  <div className="flex shrink-0 items-center justify-between bg-amber-500/10 px-4 py-2 border-b border-amber-500/20">
-                    <div className="flex items-center gap-2 text-xs text-amber-500">
-                      <GitBranch size={14} />
-                      <span>This file has unmerged conflicts.</span>
-                    </div>
-                    <button
-                      onClick={() => setShowConflictResolver(true)}
-                      className="rounded bg-amber-500 px-3 py-1 text-[10px] font-bold text-amber-950 hover:bg-amber-400 transition-colors"
-                    >
-                      Resolve Conflicts
-                    </button>
-                  </div>
-                )}
-
                 <div className="relative min-h-0 flex-1 bg-[#020202]/50 flex">
                   {activeFile ? (
                     <>
@@ -498,16 +464,6 @@ function IdePage() {
               onClose={() => setIsSnapshotPanelOpen(false)}
               onCreateSnapshot={handleCreateSnapshot}
               isCreating={isSnapshotting}
-            />
-          )}
-
-          {ENABLE_CONFLICT_RESOLVER && showConflictResolver && workspaceId && activeFileId && activeFile && (
-            <ConflictResolver
-              workspaceId={workspaceId}
-              fileId={activeFileId}
-              filename={activeFile.name}
-              onClose={() => setShowConflictResolver(false)}
-              onResolved={() => { setShowConflictResolver(false); setHasConflicts(false); }}
             />
           )}
         </div>

@@ -1,7 +1,10 @@
+import { readdir, lstat } from 'fs/promises';
+import * as path from 'path';
 import { WebSocket } from 'ws';
 import type Docker from 'dockerode';
-import { Writable } from 'stream';
 import { getIO } from '../socket.js';
+import { WORKSPACE_DATA_DIR } from '../sandbox/pool.js';
+import { TERMINAL_CONSTANTS } from '../config/constants.js';
 import { logDebug } from '../services/logger.service.js';
 import type { TerminalWatcherEntry } from '../types/terminal.types.js';
 import {
@@ -15,58 +18,148 @@ import {
    readContainerFileContent
 } from './terminalSync.js';
 
-const MAX_FILE_SIZE_BYTES = 1 * 1024 * 1024;
-const EXCLUDED_DIRS = ['node_modules', '.git', '.next', 'dist', 'build', '.cache', '__pycache__', '.venv', 'venv'];
+const MAX_FILE_SIZE_BYTES = TERMINAL_CONSTANTS.WATCHER_MAX_FILE_SIZE_BYTES;
+const MAX_WATCH_DEPTH = TERMINAL_CONSTANTS.WATCHER_MAX_DEPTH;
+const EXCLUDED_DIRS = new Set(['node_modules', '.git', '.next', 'dist', 'build', '.cache', '__pycache__', '.venv', 'venv']);
+
+async function scanWorkspaceHostDir(
+   wsHostRoot: string,
+   currentDir: string,
+   depth: number,
+   out: Map<string, TerminalWatcherEntry>
+): Promise<void> {
+   if (depth > MAX_WATCH_DEPTH) return;
+   let entries;
+   try {
+      entries = await readdir(currentDir, { withFileTypes: true });
+   } catch (err: unknown) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return;
+      throw err;
+   }
+
+   for (const entry of entries) {
+      if (entry.name.startsWith('.')) continue;
+      if (entry.isDirectory() && EXCLUDED_DIRS.has(entry.name)) continue;
+
+      const fullPath = path.join(currentDir, entry.name);
+      let st;
+      try {
+         st = await lstat(fullPath);
+      } catch {
+         continue;
+      }
+      // Skip symlinks to avoid traversing outside the workspace bind-mount
+      if (st.isSymbolicLink()) continue;
+
+      const isDir = st.isDirectory();
+      if (!isDir && !st.isFile()) continue;
+      if (!isDir && st.size > MAX_FILE_SIZE_BYTES) continue;
+
+      const relPath = path.relative(wsHostRoot, fullPath).split(path.sep).join('/');
+      if (!relPath) continue;
+
+      out.set(relPath, {
+         path: relPath,
+         mtime: Math.floor(st.mtimeMs / 1000),
+         size: st.size,
+         isDir,
+         inode: String(st.ino),
+      });
+
+      if (isDir) {
+         await scanWorkspaceHostDir(wsHostRoot, fullPath, depth + 1, out);
+      }
+   }
+}
+
+const activeWorkspaceWatchers = new Map<
+   string,
+   { clients: Set<WebSocket>; timer: NodeJS.Timeout | null }
+>();
+
+export function stopAllTerminalWatchers(): void {
+   for (const [workspaceId, entry] of activeWorkspaceWatchers.entries()) {
+      if (entry.timer) clearTimeout(entry.timer);
+      entry.clients.clear();
+      activeWorkspaceWatchers.delete(workspaceId);
+   }
+}
+
+function hasFilesystemChanges(
+   currentFiles: Map<string, TerminalWatcherEntry>,
+   lastState: Map<string, TerminalWatcherEntry>
+): boolean {
+   if (currentFiles.size !== lastState.size) return true;
+   for (const [pathKey, cur] of currentFiles) {
+      const prev = lastState.get(pathKey);
+      if (
+         !prev ||
+         prev.mtime !== cur.mtime ||
+         prev.size !== cur.size ||
+         prev.isDir !== cur.isDir ||
+         prev.inode !== cur.inode
+      ) {
+         return true;
+      }
+   }
+   return false;
+}
 
 export function startTerminalWatcher(
    ws: WebSocket,
    container: Docker.Container,
    workspaceId: string,
-   watcherTimeout: { current: NodeJS.Timeout | null }
+   _watcherTimeout: { current: NodeJS.Timeout | null }
 ): void {
-   logDebug('[Watcher]', `Initializing watcher for workspace: ${workspaceId}`);
+   const existing = activeWorkspaceWatchers.get(workspaceId);
+   if (existing) {
+      existing.clients.add(ws);
+      ws.once('close', () => {
+         existing.clients.delete(ws);
+         if (existing.clients.size === 0) {
+            if (existing.timer) clearTimeout(existing.timer);
+            activeWorkspaceWatchers.delete(workspaceId);
+            logDebug('[Watcher]', `Stopped shared watcher for workspace: ${workspaceId}`);
+         }
+      });
+      return;
+   }
+
+   logDebug('[Watcher]', `Initializing shared host bind-mount watcher for workspace: ${workspaceId}`);
+   const watcherEntry = { clients: new Set<WebSocket>([ws]), timer: null as NodeJS.Timeout | null };
+   activeWorkspaceWatchers.set(workspaceId, watcherEntry);
+
+   const wsHostRoot = path.resolve(WORKSPACE_DATA_DIR, workspaceId);
    const lastState = new Map<string, TerminalWatcherEntry>();
    let isFirstScan = true;
 
-   const runScan = async (): Promise<void> => {
-      if (ws.readyState !== WebSocket.OPEN) {
-         logDebug('[Watcher]', `WebSocket closed for workspace: ${workspaceId}`);
-         return;
+   const pruneAndCheckAlive = (): boolean => {
+      for (const client of watcherEntry.clients) {
+         if (client.readyState !== WebSocket.OPEN) watcherEntry.clients.delete(client);
       }
+      if (watcherEntry.clients.size === 0) {
+         if (watcherEntry.timer) clearTimeout(watcherEntry.timer);
+         activeWorkspaceWatchers.delete(workspaceId);
+         logDebug('[Watcher]', `Stopped shared watcher for workspace: ${workspaceId}`);
+         return false;
+      }
+      return true;
+   };
+
+   ws.once('close', () => {
+      watcherEntry.clients.delete(ws);
+      if (watcherEntry.clients.size === 0) {
+         if (watcherEntry.timer) clearTimeout(watcherEntry.timer);
+         activeWorkspaceWatchers.delete(workspaceId);
+         logDebug('[Watcher]', `Stopped shared watcher for workspace: ${workspaceId}`);
+      }
+   });
+
+   const runScan = async (): Promise<void> => {
+      if (!pruneAndCheckAlive()) return;
       try {
-         const wsPath = `/workspaces/${workspaceId}`;
-         const pruneArgs = EXCLUDED_DIRS.flatMap(dir => ['-name', dir, '-prune', '-o']);
-         const findCmd = [
-            'find', wsPath, '-mindepth', '1', '-maxdepth', '5',
-            ...pruneArgs,
-            '-exec', 'stat', '-c', '%Y %s %F %i %n', '{}', ';'
-         ];
-
-         const stream = await (await container.exec({ Cmd: findCmd, AttachStdout: true, AttachStderr: true })).start({ hijack: true });
-         const rawOutput = await new Promise<string>((res) => {
-            let out = '';
-            const w = new Writable({ write(c: Buffer, _, cb) { out += c.toString(); cb(); } });
-            const errW = new Writable({ write(_, __, cb) { cb(); } });
-            container.modem.demuxStream(stream, w, errW);
-            stream.on('end', () => res(out));
-            stream.on('error', () => res(''));
-         });
-
          const currentFiles = new Map<string, TerminalWatcherEntry>();
-         const wsPathPrefix = `${wsPath}/`;
-
-         rawOutput.replace(/\r/g, '').split('\n').forEach(line => {
-            const match = line.match(/^(\d+)\s+(\d+)\s+(.*?)\s+(\d+)\s+(\/workspaces\/.*)$/);
-            if (match && match[5]?.startsWith(wsPathPrefix)) {
-               const relPath = match[5].substring(wsPathPrefix.length).trim();
-               if (!relPath || relPath.startsWith('.') || relPath.includes('/.')) return;
-               const size = parseInt(match[2]!, 10);
-               const isDir = match[3]!.includes('directory');
-               const inode = match[4]!;
-               if (!isDir && size > MAX_FILE_SIZE_BYTES) return;
-               currentFiles.set(relPath, { path: relPath, mtime: parseInt(match[1]!, 10), size, isDir, inode });
-            }
-         });
+         await scanWorkspaceHostDir(wsHostRoot, wsHostRoot, 1, currentFiles);
 
          if (isFirstScan) {
             const { fileDetails } = await getWorkspaceFilesMap(workspaceId);
@@ -83,7 +176,13 @@ export function startTerminalWatcher(
                if (!lastState.has(pathKey)) lastState.set(pathKey, entry);
             }
             isFirstScan = false;
-            if (ws.readyState === WebSocket.OPEN) watcherTimeout.current = setTimeout(runScan, 3000);
+            if (pruneAndCheckAlive()) watcherEntry.timer = setTimeout(runScan, TERMINAL_CONSTANTS.WATCHER_INITIAL_DELAY_MS);
+            return;
+         }
+
+         // Skip DB recursive CTE completely when the host bind-mount snapshot is unchanged
+         if (!hasFilesystemChanges(currentFiles, lastState)) {
+            if (pruneAndCheckAlive()) watcherEntry.timer = setTimeout(runScan, TERMINAL_CONSTANTS.WATCHER_POLL_INTERVAL_MS);
             return;
          }
 
@@ -148,7 +247,7 @@ export function startTerminalWatcher(
                }
                let content = '';
                if (!current.isDir && current.size > 0) {
-                  await new Promise(r => setTimeout(r, 300));
+                  await new Promise(r => setTimeout(r, 150));
                   content = await readContainerFileContent(container, workspaceId, pathKey);
                }
                const newId = await dbCreateFile(workspaceId, pathKey, current.isDir ? 'directory' : 'file', content);
@@ -190,8 +289,8 @@ export function startTerminalWatcher(
          logDebug('[Watcher]', `Scan error: ${err instanceof Error ? err.message : String(err)}`);
       }
 
-      if (ws.readyState === WebSocket.OPEN) watcherTimeout.current = setTimeout(runScan, 1500);
+      if (pruneAndCheckAlive()) watcherEntry.timer = setTimeout(runScan, TERMINAL_CONSTANTS.WATCHER_POLL_INTERVAL_MS);
    };
 
-   watcherTimeout.current = setTimeout(runScan, 1500);
+   watcherEntry.timer = setTimeout(runScan, TERMINAL_CONSTANTS.WATCHER_POLL_INTERVAL_MS);
 }

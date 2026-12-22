@@ -1,15 +1,50 @@
-import { Writable } from 'stream';
+import { mkdir, readFile, rm, writeFile } from 'fs/promises';
+import * as path from 'path';
 import type Docker from 'dockerode';
 import * as Y from 'yjs';
-import { getPool } from '../db.js';
+import { fileRepository } from '../repositories/file.repository.js';
 import { docs } from '../server.js';
-import { getRunningContainer } from '../sandbox/workspaceContainer.js';
-import { logCatch, logDebug, logError } from '../services/logger.service.js';
+import { WORKSPACE_DATA_DIR } from '../sandbox/pool.js';
+import { getRunningContainerRefByWorkspaceId } from '../sandbox/workspaceContainer.js';
+import { TERMINAL_CONSTANTS } from '../config/constants.js';
+import { logDebug, logError } from '../services/logger.service.js';
+import {
+   assertNoSymlinkEscape,
+   resolveSafeWorkspacePath as resolveWorkspacePathWithBase
+} from '../utils/workspacePath.js';
 import type { WorkspaceFileDetail, WorkspaceFilesMapResult } from '../types/terminal.types.js';
 
 const recentWrites = new Map<string, number>();
-const WRITE_COOLDOWN_MS = 3000;
+const filePathCache = new Map<string, string>();
+const WRITE_COOLDOWN_MS = TERMINAL_CONSTANTS.WRITE_COOLDOWN_MS;
+const MAX_PATH_CACHE_SIZE = TERMINAL_CONSTANTS.MAX_PATH_CACHE_SIZE;
 const npmInstallTimeouts = new Map<string, NodeJS.Timeout>();
+
+export function clearPendingNpmInstalls(): void {
+   for (const timeout of npmInstallTimeouts.values()) {
+      clearTimeout(timeout);
+   }
+   npmInstallTimeouts.clear();
+}
+
+export function invalidateFilePathCache(workspaceId: string, fileId?: string): void {
+   if (fileId) {
+      filePathCache.delete(`${workspaceId}:${fileId}`);
+      return;
+   }
+   const prefix = `${workspaceId}:`;
+   for (const key of filePathCache.keys()) {
+      if (key.startsWith(prefix)) filePathCache.delete(key);
+   }
+}
+
+export function resolveSafeWorkspacePath(
+   workspaceId: string,
+   relativePath: string,
+   baseDir: string = WORKSPACE_DATA_DIR
+): string {
+   return resolveWorkspacePathWithBase(workspaceId, relativePath, baseDir);
+}
 
 export function markFileAsWritten(workspaceId: string, relativePath: string): void {
    recentWrites.set(`${workspaceId}/${relativePath}`, Date.now());
@@ -29,56 +64,45 @@ export function hasActiveYjsDoc(workspaceId: string, fileId: string): boolean {
    return !!(docs && docs.has(docName));
 }
 
-async function getContainerForSync(workspaceId: string): Promise<Docker.Container | null> {
-   try {
-      const res = await getPool().query<{ owner_id: string }>('SELECT owner_id FROM workspaces WHERE id = $1', [workspaceId]);
-      return res.rows.length ? getRunningContainer(res.rows[0]!.owner_id, workspaceId) : null;
-   } catch (err: unknown) {
-      logDebug('[TerminalSync]', `Container lookup failed for ${workspaceId}:`, err instanceof Error ? err.message : String(err));
-      return null;
+function getContainerForSync(workspaceId: string): Docker.Container | null {
+   return getRunningContainerRefByWorkspaceId(workspaceId)?.container ?? null;
+}
+
+async function resolveFilePathCached(workspaceId: string, fileId: string): Promise<string | null> {
+   const cacheKey = `${workspaceId}:${fileId}`;
+   const cached = filePathCache.get(cacheKey);
+   if (cached) return cached;
+
+   const resolvedPath = await fileRepository.findFilePath(workspaceId, fileId);
+   if (!resolvedPath) return null;
+   if (filePathCache.size >= MAX_PATH_CACHE_SIZE) {
+      const oldestKey = filePathCache.keys().next().value;
+      if (oldestKey) filePathCache.delete(oldestKey);
    }
+   filePathCache.set(cacheKey, resolvedPath);
+   return resolvedPath;
 }
 
 export async function syncFileToTerminal(workspaceId: string, fileId: string, content: string): Promise<void> {
    try {
-      const container = await getContainerForSync(workspaceId);
+      const container = getContainerForSync(workspaceId);
       if (!container) return;
 
-      const pathRes = await getPool().query<{ path: string }>(
-         `WITH RECURSIVE cte AS (
-            SELECT id, name::text as path FROM files WHERE workspace_id = $1 AND parent_id IS NULL
-            UNION ALL
-            SELECT f.id, (cte.path || '/' || f.name)::text FROM files f JOIN cte ON f.parent_id = cte.id WHERE f.workspace_id = $1
-         ) SELECT path FROM cte WHERE id = $2;`,
-         [workspaceId, fileId]
-      );
-      if (!pathRes.rows.length) return;
+      const filePath = await resolveFilePathCached(workspaceId, fileId);
+      if (!filePath) return;
 
-      const filePath = pathRes.rows[0]!.path;
-      const wsPath = `/workspaces/${workspaceId}`;
-      const fullPath = `${wsPath}/${filePath}`;
+      const wsHostRoot = path.resolve(WORKSPACE_DATA_DIR, workspaceId);
+      const fullHostPath = resolveSafeWorkspacePath(workspaceId, filePath);
 
-      if (filePath.includes('..') || filePath.startsWith('/') || filePath.includes('\0')) {
-         throw new Error('Directory traversal block');
-      }
-
-      const contentBase64 = Buffer.from(content, 'utf8').toString('base64');
-      const dirPath = fullPath.substring(0, fullPath.lastIndexOf('/'));
-
-      const mkdirExec = await container.exec({ Cmd: ['mkdir', '-p', dirPath] });
-      await mkdirExec.start({ hijack: true, stdin: false });
-      await new Promise(res => setTimeout(res, 50));
-
-      const writeExec = await container.exec({
-         Cmd: ['sh', '-c', `base64 -d > "${fullPath.replace(/"/g, '\\"')}"`],
-         AttachStdin: true, AttachStdout: true, AttachStderr: true
-      });
-      const writeStream = await writeExec.start({ hijack: true, stdin: true });
-      writeStream.end(contentBase64);
+      await mkdir(wsHostRoot, { recursive: true });
+      await assertNoSymlinkEscape(wsHostRoot, fullHostPath);
+      await mkdir(path.dirname(fullHostPath), { recursive: true });
+      await writeFile(fullHostPath, content, 'utf8');
 
       markFileAsWritten(workspaceId, filePath);
 
       if (filePath === 'package.json') {
+         const wsPath = `/workspaces/${workspaceId}`;
          const existingTimeout = npmInstallTimeouts.get(workspaceId);
          if (existingTimeout) clearTimeout(existingTimeout);
          npmInstallTimeouts.set(workspaceId, setTimeout(async () => {
@@ -96,37 +120,49 @@ export async function syncFileToTerminal(workspaceId: string, fileId: string, co
 }
 
 export async function syncDeleteToTerminal(wsId: string, filePath: string): Promise<void> {
-   const c = await getContainerForSync(wsId);
-   if (c && !filePath.includes('..') && !filePath.includes('\0')) {
-      const exec = await c.exec({ Cmd: ['rm', '-rf', `/workspaces/${wsId}/${filePath}`] });
-      exec.start({ hijack: true, stdin: false }).catch(logCatch('[TerminalSync] rm-rf skipped:'));
+   const c = getContainerForSync(wsId);
+   if (!c) return;
+   try {
+      const wsHostRoot = path.resolve(WORKSPACE_DATA_DIR, wsId);
+      const fullHostPath = resolveSafeWorkspacePath(wsId, filePath);
+      await mkdir(wsHostRoot, { recursive: true });
+      await assertNoSymlinkEscape(wsHostRoot, fullHostPath);
+      await rm(fullHostPath, { recursive: true, force: true });
+      // Invalidate any cached paths under this workspace that match the deleted file/folder
+      const prefix = `${wsId}:`;
+      for (const [key, val] of filePathCache.entries()) {
+         if (key.startsWith(prefix) && (val === filePath || val.startsWith(`${filePath}/`))) {
+            filePathCache.delete(key);
+         }
+      }
+   } catch (err: unknown) {
+      logDebug('[TerminalSync]', 'rm skipped:', err instanceof Error ? err.message : String(err));
    }
 }
 
 export async function syncFolderToTerminal(wsId: string, folderPath: string): Promise<void> {
-   const c = await getContainerForSync(wsId);
-   if (c && !folderPath.includes('..') && !folderPath.includes('\0')) {
-      const exec = await c.exec({ Cmd: ['mkdir', '-p', `/workspaces/${wsId}/${folderPath}`] });
-      exec.start({ hijack: true, stdin: false }).catch(logCatch('[TerminalSync] mkdir skipped:'));
+   const c = getContainerForSync(wsId);
+   if (!c) return;
+   try {
+      const wsHostRoot = path.resolve(WORKSPACE_DATA_DIR, wsId);
+      const fullHostPath = resolveSafeWorkspacePath(wsId, folderPath);
+      await mkdir(wsHostRoot, { recursive: true });
+      await assertNoSymlinkEscape(wsHostRoot, fullHostPath);
+      await mkdir(fullHostPath, { recursive: true });
+   } catch (err: unknown) {
+      logDebug('[TerminalSync]', 'mkdir skipped:', err instanceof Error ? err.message : String(err));
    }
 }
 
 export async function getWorkspaceFilesMap(workspaceId: string): Promise<WorkspaceFilesMapResult> {
-   const res = await getPool().query<{ id: string; parent_id: string | null; name: string; type: 'file' | 'directory'; content: string; path: string }>(
-      `WITH RECURSIVE cte AS (
-         SELECT id, parent_id, name, type, content, name::text as path FROM files WHERE workspace_id = $1 AND parent_id IS NULL
-         UNION ALL
-         SELECT f.id, f.parent_id, f.name, f.type, f.content, (cte.path || '/' || f.name)::text FROM files f JOIN cte ON f.parent_id = cte.id WHERE f.workspace_id = $1
-      ) SELECT * FROM cte;`,
-      [workspaceId]
-   );
+   const rows = await fileRepository.getFlattenedFilePaths(workspaceId);
    const pathToId = new Map<string, string>();
    const idToPath = new Map<string, string>();
    const fileDetails = new Map<string, WorkspaceFileDetail>();
-   res.rows.forEach(r => {
+   rows.forEach(r => {
       pathToId.set(r.path, r.id);
       idToPath.set(r.id, r.path);
-      fileDetails.set(r.path, { id: r.id, type: r.type, content: r.content });
+      fileDetails.set(r.path, { id: r.id, type: r.type || 'file', content: r.content ?? '' });
    });
    return { pathToId, idToPath, fileDetails };
 }
@@ -159,18 +195,15 @@ export async function dbCreateFile(workspaceId: string, relativePath: string, ty
    const lang = type === 'file' ? detectLanguage(name) : null;
 
    try {
-      const res = await getPool().query<{ id: string }>(
-         `INSERT INTO files (workspace_id, name, type, parent_id, language, content) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-         [workspaceId, name, type, parentId, lang, content]
-      );
-
-      if (res.rows[0]?.id && type === 'file') {
+      let yjsState: Buffer | null = null;
+      if (type === 'file') {
          const ydoc = new Y.Doc();
          ydoc.getText('monaco').insert(0, content);
-         await getPool().query('UPDATE files SET yjs_state = $1 WHERE id = $2', [Buffer.from(Y.encodeStateAsUpdate(ydoc)), res.rows[0].id]);
+         yjsState = Buffer.from(Y.encodeStateAsUpdate(ydoc));
          ydoc.destroy();
       }
-      return res.rows[0]?.id || null;
+      const inserted = await fileRepository.insertFile(workspaceId, name, type, parentId, lang, content, yjsState);
+      return inserted.id || null;
    } catch (err: unknown) {
       const pgErr = err as { code?: string };
       if (pgErr.code === '23505') {
@@ -195,10 +228,8 @@ export async function dbRenameFile(workspaceId: string, fileId: string, newRelat
       }
    }
 
-   await getPool().query(
-      'UPDATE files SET name = $1, parent_id = $2, language = $3 WHERE id = $4',
-      [name, parentId, detectLanguage(name), fileId]
-   );
+   await fileRepository.updateFileMetadata(fileId, name, parentId, detectLanguage(name), workspaceId);
+   invalidateFilePathCache(workspaceId, fileId);
 }
 
 export async function dbUpdateFileExternal(workspaceId: string, fileId: string, content: string): Promise<void> {
@@ -206,38 +237,26 @@ export async function dbUpdateFileExternal(workspaceId: string, fileId: string, 
 
    const ydoc = new Y.Doc();
    ydoc.getText('monaco').insert(0, content);
-   await getPool().query('UPDATE files SET yjs_state = $1, content = $2 WHERE id = $3', [Buffer.from(Y.encodeStateAsUpdate(ydoc)), content, fileId]);
+   const yjsState = Buffer.from(Y.encodeStateAsUpdate(ydoc));
    ydoc.destroy();
+   await fileRepository.updateFileAndYjsState(fileId, content, yjsState, '{}');
 }
 
 export async function dbDeleteFile(fileId: string): Promise<void> {
-   await getPool().query('DELETE FROM files WHERE id = $1', [fileId]);
+   await fileRepository.deleteFile(fileId);
+   for (const key of filePathCache.keys()) {
+      if (key.endsWith(`:${fileId}`)) filePathCache.delete(key);
+   }
 }
 
-export async function readContainerFileContent(container: Docker.Container, workspaceId: string, relativePath: string): Promise<string> {
+export async function readContainerFileContent(_container: Docker.Container, workspaceId: string, relativePath: string): Promise<string> {
    try {
-      const exec = await container.exec({
-         Cmd: ['sh', '-c', `base64 "/workspaces/${workspaceId}/${relativePath}"`],
-         AttachStdout: true, AttachStderr: true
-      });
-      const stream = await exec.start({ hijack: true });
-      return new Promise((resolve) => {
-         let stdout = '';
-         const stdoutW = new Writable({ write(c: Buffer, _, cb) { stdout += c.toString('utf8'); cb(); } });
-         const stderrW = new Writable({ write(_, __, cb) { cb(); } });
-         container.modem.demuxStream(stream, stdoutW, stderrW);
-         stream.on('end', () => {
-            try {
-               resolve(Buffer.from(stdout.replace(/\s/g, ''), 'base64').toString('utf8'));
-            } catch (decodeErr: unknown) {
-               logDebug('[TerminalSync]', `Base64 decode failed for ${relativePath}:`, decodeErr instanceof Error ? decodeErr.message : String(decodeErr));
-               resolve('');
-            }
-         });
-         stream.on('error', () => resolve(''));
-      });
+      const wsHostRoot = path.resolve(WORKSPACE_DATA_DIR, workspaceId);
+      const fullHostPath = resolveSafeWorkspacePath(workspaceId, relativePath);
+      await assertNoSymlinkEscape(wsHostRoot, fullHostPath);
+      return await readFile(fullHostPath, 'utf8');
    } catch (err: unknown) {
-      logDebug('[TerminalSync]', `Container read failed for ${relativePath}:`, err instanceof Error ? err.message : String(err));
+      logDebug('[TerminalSync]', `Host bind-mount read failed for ${relativePath}:`, err instanceof Error ? err.message : String(err));
       return '';
    }
 }
