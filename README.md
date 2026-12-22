@@ -111,17 +111,19 @@ npm run bench:cas
 
 ## System Architecture
 
-### 01 — High-Level System Architecture
-![NexusIDE High-Level System Architecture](./assets/NexusIDE%20System%20Architecture%20Diagram.png)
+> Exported from [`diagrams/NexusIDE.excalidraw`](./diagrams/NexusIDE.excalidraw) (4 core architecture views).
 
-### 02 — Real-Time Collaboration Flow
-![NexusIDE Real-Time Collaboration Flow](./assets/NexusIDE%20Real-Time%20Collaboration%20Flow.png)
+### 01 — System Overview
+![01 — System Overview](./assets/NexusIDE-01-System-Overview.png)
 
-### 03 — Docker Sandbox & Terminal Architecture
-![NexusIDE Docker Sandbox & Terminal Architecture](./assets/NexusIDE%20Docker%20Sandbox%20Architecture.png)
+### 02 — Real-Time Collaboration
+![02 — Real-Time Collaboration](./assets/NexusIDE-02-Real-Time-Collaboration.png)
 
-### 04 — Snapshot & Versioning Architecture
-![NexusIDE Snapshot & Versioning Architecture](./assets/NexusIDE%20Merkle%20DAG%20Versioning%20Workflow.png)
+### 03 — Sandbox Infrastructure
+![03 — Sandbox Infrastructure](./assets/NexusIDE-04-Sandbox-Infrastructure.png)
+
+### 04 — Snapshot & Merkle DAG Storage
+![04 — Snapshot & Merkle DAG Storage](./assets/NexusIDE-06-Snapshot-Storage.png)
 
 ---
 
