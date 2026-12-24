@@ -7,11 +7,12 @@ let pool: Pool | null = null;
 
 export async function ensureDatabaseIndexes(targetPool: Pool): Promise<void> {
    try {
+      // Only create non-redundant indexes missing on older deployments.
+      // PRIMARY KEYs already cover files(id) and file_updates(file_id, seq).
       await targetPool.query(`
-         CREATE INDEX IF NOT EXISTS idx_files_tree ON files (workspace_id, parent_id, type DESC, name ASC);
-         CREATE INDEX IF NOT EXISTS idx_files_id_workspace ON files (id, workspace_id);
-         CREATE INDEX IF NOT EXISTS idx_file_updates_ordered ON file_updates (file_id, seq ASC);
-         CREATE INDEX IF NOT EXISTS idx_collab_auth ON workspace_collaborators (workspace_id, user_id);
+         CREATE INDEX IF NOT EXISTS idx_files_tree ON files (workspace_id, parent_id, type DESC, name ASC) INCLUDE (id, language);
+         CREATE INDEX IF NOT EXISTS idx_collab_auth ON workspace_collaborators (workspace_id, user_id) INCLUDE (role);
+         CREATE INDEX IF NOT EXISTS idx_executions_executed_at ON execution_history (executed_at);
       `);
    } catch (err: unknown) {
       // Indexes may already exist or table may not be initialized yet in lightweight tests

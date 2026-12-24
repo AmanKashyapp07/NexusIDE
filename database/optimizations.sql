@@ -3,15 +3,18 @@
 -- ===========================================================================
 -- Run these on your production database to improve performance
 
--- 1. COMPOSITE INDEX: Speed up timelapse queries by 10x
--- Current: When fetching updates for timelapse, PostgreSQL scans all rows
--- After: Direct index lookup
-CREATE INDEX IF NOT EXISTS idx_file_updates_file_seq ON file_updates(file_id, seq);
+-- 1. INDEXES: Valid, non-redundant indexes missing on older deployments
+-- Note: `file_updates` already has PRIMARY KEY (file_id, seq), so no separate
+--       (file_id) or (file_id, seq) index is needed.
+-- Note: Partial index predicates using NOW() are rejected by PostgreSQL because
+--       NOW() is STABLE, not IMMUTABLE. Use a plain B-tree on updated_at instead.
+CREATE INDEX IF NOT EXISTS idx_executions_executed_at ON execution_history(executed_at);
+CREATE INDEX IF NOT EXISTS idx_workspaces_updated_at ON workspaces(updated_at DESC);
 
--- 2. PARTIAL INDEX: Speed up "active workspaces" queries
--- Only index workspaces that were recently updated
-CREATE INDEX IF NOT EXISTS idx_workspaces_recent ON workspaces(updated_at DESC) 
-WHERE updated_at > NOW() - INTERVAL '30 days';
+-- 2. PARTIAL UNIQUE INDEX: Keep NULL github_id rows out of the unique index
+-- (Run only if replacing an older table-level UNIQUE constraint on users.github_id)
+-- ALTER TABLE users DROP CONSTRAINT IF EXISTS users_github_id_key;
+-- CREATE UNIQUE INDEX IF NOT EXISTS users_github_id_key ON users(github_id) WHERE github_id IS NOT NULL;
 
 -- 3. ANALYZE: Update query planner statistics
 -- PostgreSQL uses statistics to choose optimal query plans
