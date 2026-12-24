@@ -37,6 +37,7 @@ export interface FlushStats {
 export interface CrdtWriteBehindDeps {
    redisClient?: typeof redis;
    insertFileUpdate?: (fileId: string, update: Buffer) => Promise<void>;
+   insertFileUpdatesBatch?: (rows: { fileId: string; update: Buffer }[]) => Promise<void>;
    invalidateCache?: (fileId: string) => Promise<boolean>;
    withLock?: typeof withDistributedLock;
 }
@@ -46,12 +47,18 @@ export class CrdtWriteBehindService {
    private isFlushing = false;
    private readonly redisClient: typeof redis;
    private readonly insertFileUpdate: (fileId: string, update: Buffer) => Promise<void>;
+   private readonly insertFileUpdatesBatch: (rows: { fileId: string; update: Buffer }[]) => Promise<void>;
    private readonly invalidateCache: (fileId: string) => Promise<boolean>;
    private readonly withLock: typeof withDistributedLock;
 
    constructor(deps: CrdtWriteBehindDeps = {}) {
       this.redisClient = deps.redisClient ?? redis;
       this.insertFileUpdate = deps.insertFileUpdate ?? ((fileId, update) => fileRepository.insertFileUpdate(fileId, update));
+      this.insertFileUpdatesBatch = deps.insertFileUpdatesBatch ?? (
+         deps.insertFileUpdate
+            ? async (rows) => { await Promise.all(rows.map(r => this.insertFileUpdate(r.fileId, r.update))); }
+            : (rows) => fileRepository.insertFileUpdatesBatch(rows)
+      );
       this.invalidateCache = deps.invalidateCache ?? deleteYjsStateFromCache;
       this.withLock = deps.withLock ?? withDistributedLock;
    }
@@ -170,17 +177,51 @@ export class CrdtWriteBehindService {
             return { flushedFiles: 0, totalUpdates: 0, elapsedMs: 0 };
          }
 
-         // Flush dirty files concurrently in batches of 10
+         // Flush dirty files in batches of 10 using a single unnest() INSERT round-trip per batch
          const BATCH_SIZE = WRITE_BEHIND_CONSTANTS.FLUSH_BATCH_SIZE;
          for (let i = 0; i < dirtyFileIds.length; i += BATCH_SIZE) {
             const batch = dirtyFileIds.slice(i, i + BATCH_SIZE);
-            const counts = await Promise.all(batch.map(fileId => this.flushFileBuffer(fileId)));
-            
-            for (const count of counts) {
-               if (count > 0) {
-                  flushedFiles++;
-                  totalUpdates += count;
+            const prepared = (await Promise.all(batch.map(async (fileId) => {
+               const bufferKey = `${BUFFER_KEY_PREFIX}${fileId}`;
+               try {
+                  const binaryUpdates = await this.redisClient.lrangeBuffer(bufferKey, 0, -1);
+                  if (!binaryUpdates || binaryUpdates.length === 0) {
+                     await this.redisClient.srem(DIRTY_FILES_KEY, fileId).catch(logCatch('[WriteBehind] SREM cleanup skipped:'));
+                     return null;
+                  }
+                  let mergedPayload: Buffer;
+                  if (binaryUpdates.length === 1) {
+                     mergedPayload = binaryUpdates[0]!;
+                  } else {
+                     try {
+                        mergedPayload = Buffer.from(Y.mergeUpdates(binaryUpdates));
+                     } catch {
+                        mergedPayload = Buffer.concat(binaryUpdates);
+                     }
+                  }
+                  return { fileId, bufferKey, update: mergedPayload, count: binaryUpdates.length };
+               } catch (err: unknown) {
+                  logError('[CRDT Write-Behind]', `Error reading buffer for file ${fileId}: ${err instanceof Error ? err.message : String(err)}`);
+                  return null;
                }
+            }))).filter((item): item is NonNullable<typeof item> => item !== null);
+
+            if (prepared.length === 0) continue;
+
+            try {
+               await this.insertFileUpdatesBatch(prepared.map(p => ({ fileId: p.fileId, update: p.update })));
+               await Promise.all(prepared.map(async (p) => {
+                  await this.redisClient.eval(ACK_FLUSH_SCRIPT, 2, p.bufferKey, DIRTY_FILES_KEY, String(p.count), p.fileId);
+                  try {
+                     await this.invalidateCache(p.fileId);
+                  } catch (cacheErr: unknown) {
+                     logDebug('[WriteBehind]', `Cache invalidation skipped for ${p.fileId}:`, cacheErr instanceof Error ? cacheErr.message : String(cacheErr));
+                  }
+                  flushedFiles++;
+                  totalUpdates += p.count;
+               }));
+            } catch (err: unknown) {
+               logError('[CRDT Write-Behind]', `Batch INSERT failed (${prepared.length} files), Redis buffers retained: ${err instanceof Error ? err.message : String(err)}`);
             }
          }
       } catch (err: unknown) {

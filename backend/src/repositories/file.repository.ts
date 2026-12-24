@@ -232,9 +232,23 @@ export class FileRepository {
 
    // INTENT: Append binary CRDT update packet to append-only update log table.
    async insertFileUpdate(fileId: string, update: Buffer): Promise<void> {
+      await getPool().query({
+         name: 'nexus-insert-file-update',
+         text: 'INSERT INTO file_updates (file_id, update) VALUES ($1, $2)',
+         values: [fileId, update],
+      });
+   }
+
+   // INTENT: Bulk-append merged binary CRDT deltas for multiple dirty files in a single SQL round-trip.
+   async insertFileUpdatesBatch(rows: { fileId: string; update: Buffer }[]): Promise<void> {
+      if (rows.length === 0) return;
+      if (rows.length === 1) {
+         return this.insertFileUpdate(rows[0]!.fileId, rows[0]!.update);
+      }
       await getPool().query(
-         'INSERT INTO file_updates (file_id, update) VALUES ($1, $2)',
-         [fileId, update]
+         `INSERT INTO file_updates (file_id, update)
+          SELECT * FROM unnest($1::uuid[], $2::bytea[])`,
+         [rows.map(r => r.fileId), rows.map(r => r.update)]
       );
    }
 }

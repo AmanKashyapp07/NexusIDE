@@ -57,7 +57,7 @@ export class CASGarbageCollectorService {
           WHERE created_at < NOW() - make_interval(mins => $1)
             AND NOT EXISTS (
               SELECT 1 FROM git_commits c
-              WHERE c.root_tree_hash = git_trees.hash OR c.tree_hash = git_trees.hash
+              WHERE c.root_tree_hash = git_trees.hash
             )
           `,
           [graceMinutes]
@@ -76,17 +76,22 @@ export class CASGarbageCollectorService {
       }
 
       // 2. Purge unreferenced git_blobs older than grace window
+      // Single CTE materializes referenced blob hashes once instead of O(B * T * E) correlated jsonb_array_elements scans.
       try {
         const unreferencedBlobsRes = await pool.query<{ hash: string; size_bytes: number }>(
           `
+          WITH referenced AS (
+            SELECT DISTINCT elem->>'hash' AS hash
+            FROM git_trees t, jsonb_array_elements(t.entries::jsonb) elem
+            WHERE elem->>'hash' IS NOT NULL
+          )
           SELECT b.hash, b.size_bytes FROM git_blobs b
           WHERE b.created_at < NOW() - make_interval(mins => $1)
             AND NOT EXISTS (
               SELECT 1 FROM files f WHERE f.blob_hash = b.hash
             )
             AND NOT EXISTS (
-              SELECT 1 FROM git_trees t, jsonb_array_elements(t.entries::jsonb) elem
-              WHERE elem->>'hash' = b.hash
+              SELECT 1 FROM referenced r WHERE r.hash = b.hash
             )
           `,
           [graceMinutes]

@@ -103,17 +103,19 @@ export class SnapshotRepository {
                INNER JOIN file_path_cte cte ON f.parent_id = cte.id
                WHERE f.workspace_id = $1
             )
-            SELECT id, path, content, language, type, yjs_state
+            SELECT id, path, content, language, type,
+                   CASE WHEN (content IS NULL OR content = '') THEN yjs_state ELSE NULL END AS yjs_state
             FROM file_path_cte
             WHERE type = 'file'`,
             [workspaceId]
          );
 
-         const Y = await import('yjs');
-         const files = filesRes.rows.map(r => {
+         let Y: typeof import('yjs') | null = null;
+         const files = await Promise.all(filesRes.rows.map(async (r) => {
             let content = r.content || '';
-            if (r.yjs_state && r.yjs_state.length > 0) {
+            if (!content && r.yjs_state && r.yjs_state.length > 0) {
                try {
+                  if (!Y) Y = await import('yjs');
                   const ydoc = new Y.Doc({ gc: false });
                   Y.applyUpdate(ydoc, r.yjs_state);
                   const ytext = ydoc.getText('monaco').toString();
@@ -128,7 +130,7 @@ export class SnapshotRepository {
                content,
                language: r.language || null,
             };
-         });
+         }));
 
          // 2. Build Merkle DAG & Compute Hashes
          const { rootTreeHash, blobsToInsert, treesToInsert } = await CASService.buildMerkleTree(files);
@@ -230,28 +232,13 @@ export class SnapshotRepository {
             [commitId, workspaceId]
          );
 
-         let entries: StoredTreeEntry[] = [];
-         let blobMap = new Map<string, string>();
-
-         if (treeRes.rows.length > 0) {
-            entries = treeRes.rows[0]!.entries;
-            const blobHashes = entries.map((e) => e.hash);
-            blobMap = await loadBlobContents(runner, blobHashes);
-         } else {
-            // Fallback for legacy snapshot_files
-            const legacyFiles = await runner.query<{ path: string; content: string; language: string }>(
-               `SELECT path, content, language FROM snapshot_files WHERE snapshot_id = $1`,
-               [commitId]
-            );
-            if (!legacyFiles.rows.length) {
-               throw new Error('Snapshot checkpoint not found.');
-            }
-            entries = legacyFiles.rows.map(r => {
-               const fakeHash = CASService.hashContent(r.content || '').hash;
-               blobMap.set(fakeHash, r.content || '');
-               return { path: r.path, hash: fakeHash, language: r.language };
-            });
+         if (treeRes.rows.length === 0) {
+            throw new Error('Snapshot checkpoint not found.');
          }
+
+         const entries: StoredTreeEntry[] = treeRes.rows[0]!.entries;
+         const blobHashes = entries.map((e) => e.hash);
+         const blobMap = await loadBlobContents(runner, blobHashes);
 
          if (shouldManageTx) await runner.query('COMMIT');
          return { success: true, restoredFiles: entries.length, entries, blobMap };
@@ -276,7 +263,6 @@ export class SnapshotRepository {
    }
 
    async listSnapshots(workspaceId: string): Promise<SnapshotEntity[]> {
-      // 1. Try fetching from git_commits
       const res = await getPool().query<SnapshotEntity>(
          `SELECT c.id, c.label, c.created_at, u.username AS created_by
           FROM git_commits c
@@ -285,27 +271,11 @@ export class SnapshotRepository {
           ORDER BY c.created_at DESC`,
          [workspaceId]
       );
-
-      if (res.rows.length > 0) {
-         return res.rows;
-      }
-
-      // 2. Fallback to legacy workspace_snapshots if git_commits is empty
-      const legacyRes = await getPool().query<SnapshotEntity>(
-         `SELECT s.id, s.label, s.created_at, u.username AS created_by
-          FROM workspace_snapshots s
-          JOIN users u ON s.created_by = u.id
-          WHERE s.workspace_id = $1
-          ORDER BY s.created_at DESC`,
-         [workspaceId]
-      );
-      return legacyRes.rows;
+      return res.rows;
    }
 
    async findSnapshotById(snapshotId: string, workspaceId: string, client?: PoolClient): Promise<SnapshotEntity | null> {
       const runner = client || getPool();
-      
-      // 1. Try git_commits
       const res = await runner.query<SnapshotEntity>(
          `SELECT c.id, c.label, c.created_at, u.username AS created_by
           FROM git_commits c
@@ -313,23 +283,11 @@ export class SnapshotRepository {
           WHERE c.id = $1 AND c.workspace_id = $2`,
          [snapshotId, workspaceId]
       );
-      if (res.rows.length > 0) return res.rows[0]!;
-
-      // 2. Fallback to workspace_snapshots
-      const legacyRes = await runner.query<SnapshotEntity>(
-         `SELECT s.id, s.label, s.created_at, u.username AS created_by
-          FROM workspace_snapshots s
-          LEFT JOIN users u ON s.created_by = u.id
-          WHERE s.id = $1 AND s.workspace_id = $2`,
-         [snapshotId, workspaceId]
-      );
-      return legacyRes.rows[0] || null;
+      return res.rows[0] || null;
    }
 
    async getSnapshotFiles(snapshotId: string, client?: PoolClient): Promise<SnapshotFileEntity[]> {
       const runner = client || getPool();
-
-      // 1. Try git_commits + git_trees + git_blobs
       const treeRes = await runner.query<{ entries: StoredTreeEntry[] }>(
          `SELECT t.entries 
           FROM git_commits c 
@@ -338,25 +296,18 @@ export class SnapshotRepository {
          [snapshotId]
       );
 
-      if (treeRes.rows.length > 0) {
-         const entries = treeRes.rows[0]!.entries;
-         const blobHashes = entries.map((e) => e.hash);
-         const blobMap = await loadBlobContents(runner, blobHashes);
+      if (treeRes.rows.length === 0) return [];
 
-         return entries.map((e): SnapshotFileEntity => ({
-            path: e.path,
-            content: blobMap.get(e.hash) ?? '',
-            language: e.language || null,
-            size_bytes: e.sizeBytes,
-         })).sort((a: SnapshotFileEntity, b: SnapshotFileEntity) => a.path.localeCompare(b.path));
-      }
+      const entries = treeRes.rows[0]!.entries;
+      const blobHashes = entries.map((e) => e.hash);
+      const blobMap = await loadBlobContents(runner, blobHashes);
 
-      // 2. Fallback to legacy snapshot_files
-      const legacyRes = await runner.query<SnapshotFileEntity>(
-         'SELECT path, content, language FROM snapshot_files WHERE snapshot_id = $1 ORDER BY path ASC',
-         [snapshotId]
-      );
-      return legacyRes.rows;
+      return entries.map((e): SnapshotFileEntity => ({
+         path: e.path,
+         content: blobMap.get(e.hash) ?? '',
+         language: e.language || null,
+         size_bytes: e.sizeBytes,
+      })).sort((a: SnapshotFileEntity, b: SnapshotFileEntity) => a.path.localeCompare(b.path));
    }
 }
 

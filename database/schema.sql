@@ -1,7 +1,6 @@
--- Purpose: Enables uuid generation and encryption extensions inside the database registry.
+-- Purpose: Enables UUID generation inside the database registry.
 -- Design Decisions: Using uuid-ossp for distributed primary key generation avoids auto-increment ID leaks.
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
-CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 -- Drop existing tables to ensure a clean state (Idempotent schema migration)
 DROP TABLE IF EXISTS execution_history CASCADE;
@@ -40,12 +39,15 @@ CREATE TABLE users (
     username VARCHAR(50) UNIQUE NOT NULL,
     email VARCHAR(255) UNIQUE NOT NULL,
     password_hash VARCHAR(255),
-    github_id VARCHAR(255) UNIQUE,
+    github_id VARCHAR(255),
     github_token VARCHAR(1024),
     avatar_url VARCHAR(1024),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Partial unique index skips NULL github_id rows so non-OAuth users don't bloat the index.
+CREATE UNIQUE INDEX IF NOT EXISTS users_github_id_key ON users (github_id) WHERE github_id IS NOT NULL;
 
 CREATE TRIGGER set_timestamp_users
 BEFORE UPDATE ON users
@@ -98,16 +100,19 @@ CREATE TYPE node_type AS ENUM ('file', 'directory');
 CREATE TABLE files (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     workspace_id UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-    parent_id UUID REFERENCES files(id) ON DELETE CASCADE,
+    parent_id UUID,
     name VARCHAR(255) NOT NULL,
     type node_type NOT NULL,
-    content TEXT, 
-    yjs_state BYTEA, 
-    author_map JSONB DEFAULT '{}'::jsonb, 
-    language VARCHAR(50), 
-    size_bytes BIGINT DEFAULT 0,
+    content TEXT,
+    yjs_state BYTEA,
+    blob_hash CHAR(64),
+    author_map JSONB DEFAULT '{}'::jsonb,
+    language VARCHAR(50),
+    size_bytes BIGINT DEFAULT 0 CHECK (size_bytes >= 0),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (workspace_id, id),
+    FOREIGN KEY (workspace_id, parent_id) REFERENCES files(workspace_id, id) ON DELETE CASCADE
 );
 
 -- Purpose: Prevents folder path duplication.
@@ -115,12 +120,10 @@ CREATE TABLE files (
 CREATE UNIQUE INDEX unique_name_root ON files (workspace_id, name) WHERE parent_id IS NULL;
 CREATE UNIQUE INDEX unique_name_child ON files (workspace_id, parent_id, name) WHERE parent_id IS NOT NULL;
 
-CREATE INDEX idx_files_workspace ON files(workspace_id);
 CREATE INDEX idx_files_parent ON files(parent_id);
--- Covering index for UI file tree navigation (Index-Only Scans with 0 table heap fetches)
+-- Covering index for UI file tree navigation (Index-Only Scans with 0 table heap fetches).
+-- Leading workspace_id also serves workspace-wide scans (no separate idx_files_workspace needed).
 CREATE INDEX IF NOT EXISTS idx_files_tree ON files (workspace_id, parent_id, type DESC, name ASC) INCLUDE (id, language);
--- Covering index for single file fetches with workspace verification
-CREATE INDEX IF NOT EXISTS idx_files_id_workspace ON files (id, workspace_id) INCLUDE (content, yjs_state, author_map);
 
 CREATE TRIGGER set_timestamp_files
 BEFORE UPDATE ON files
@@ -133,7 +136,7 @@ CREATE TYPE execution_status AS ENUM ('success', 'failed', 'timeout', 'error');
 CREATE TABLE execution_history (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     workspace_id UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-    user_id UUID NOT NULL REFERENCES users(id) ON DELETE SET NULL,
+    user_id UUID REFERENCES users(id) ON DELETE SET NULL,
     language VARCHAR(50) NOT NULL,
     code_snapshot TEXT NOT NULL,
     output TEXT,
@@ -147,6 +150,7 @@ CREATE TABLE execution_history (
 
 CREATE INDEX idx_executions_workspace ON execution_history(workspace_id);
 CREATE INDEX idx_executions_user ON execution_history(user_id);
+CREATE INDEX idx_executions_executed_at ON execution_history(executed_at);
 
 -- 5b. FILE UPDATE STREAM (Timelapse replay buffers)
 -- Purpose: Logs incremental binary Yjs character modifications.
@@ -160,136 +164,59 @@ CREATE TABLE file_updates (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (file_id, seq)
 );
+-- Note: PRIMARY KEY (file_id, seq) already serves file_id lookups and chronological seq scans
+-- without duplicating unbounded BYTEA `update` payloads inside a B-tree INCLUDE list.
 
-CREATE INDEX idx_file_updates_file ON file_updates(file_id);
--- Covering index for fast chronological CRDT delta streaming
-CREATE INDEX IF NOT EXISTS idx_file_updates_ordered ON file_updates(file_id, seq ASC) INCLUDE (update);
-
--- 6. WORKSPACE SNAPSHOTS
--- Purpose: Persists points-in-time workspace metadata milestones.
--- Design Decisions: Flat snapshot directory path lookup tables enable fast checkout actions.
-CREATE TABLE workspace_snapshots (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    workspace_id UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-    created_by UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    label VARCHAR(255) NOT NULL DEFAULT 'Snapshot',
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE INDEX idx_snapshots_workspace ON workspace_snapshots(workspace_id);
-
--- 6b. SNAPSHOT FILES TABLE
--- Purpose: Stores individual file records belonging to workspace snapshots.
--- Under the Hood: Flattens directory structures to single path columns for fast rendering and diff calculations.
-CREATE TABLE snapshot_files (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    snapshot_id UUID NOT NULL REFERENCES workspace_snapshots(id) ON DELETE CASCADE,
-    path TEXT NOT NULL, 
-    content TEXT,
-    language VARCHAR(50)
-);
-
-CREATE INDEX idx_snapshot_files_snapshot ON snapshot_files(snapshot_id);
-
--- 7. SNAPSHOT EVICTION TRIGGER
--- Purpose: Limits workspaces to a maximum of 10 snapshots to prevent database bloat.
--- Under the Hood:
- *   1. Counts active snapshots for a workspace.
- *   2. If the count exceeds 10, queries the oldest snapshot IDs sorted by created_at.
- *   3. Deletes excess oldest rows, cascades file removals automatically.
--- Complexity: Time Complexity O(S log S) where S is the snapshot count, Space Complexity O(1).
-CREATE OR REPLACE FUNCTION evict_old_snapshots()
-RETURNS TRIGGER AS $$
-DECLARE
-  excess_count INTEGER;
-BEGIN
-  SELECT COUNT(*) - 10 INTO excess_count
-  FROM workspace_snapshots
-  WHERE workspace_id = NEW.workspace_id;
-
-  IF excess_count > 0 THEN
-    DELETE FROM workspace_snapshots
-    WHERE id IN (
-      SELECT id FROM workspace_snapshots
-      WHERE workspace_id = NEW.workspace_id
-      ORDER BY created_at ASC
-      LIMIT excess_count
-    );
-  END IF;
-
-  RETURN NEW;
-END;
-$$ LANGUAGE plpgsql;
-
-CREATE TRIGGER enforce_snapshot_limit
-AFTER INSERT ON workspace_snapshots
-FOR EACH ROW EXECUTE PROCEDURE evict_old_snapshots();
+-- 6. LEGACY SNAPSHOT TABLES REMOVED
+-- workspace_snapshots and snapshot_files have been superseded by the CAS Merkle DAG
+-- tables below (git_commits, git_trees, git_blobs). DROP TABLE IF EXISTS at the top
+-- remains so clean-slate resets clean up older databases.
 
 -- =============================================================================
 -- 8. GIT-BASED CONTENT-ADDRESSABLE STORAGE (CAS) MERKLE DAG
 -- =============================================================================
--- Purpose: Git-like snapshot deduplication engine. Replaces the flat
---          workspace_snapshots + snapshot_files model with a three-layer
---          Merkle DAG: blobs (raw files), trees (directory nodes), commits.
--- Design Decision: Tables are ADDITIVE — legacy snapshot tables are
---          retained during the Phase 1 dual-table migration window.
+-- Purpose: Git-like snapshot deduplication engine with a three-layer Merkle DAG:
+--          blobs (raw files, offloaded to S3/MinIO when enabled), trees (directory manifests),
+--          and commits (per-workspace checkpoint chain capped at 10 per workspace).
 
 -- 8a. GIT BLOBS
--- Purpose: Content-addressable storage for raw file data, deduplicated
---          globally across all workspaces and all snapshots.
--- Under the Hood: The primary key is the SHA-256 hex digest of the file
---          content. ON CONFLICT (hash) DO NOTHING ensures zero duplication
---          when the same file content appears in multiple snapshots.
--- Complexity: Insert O(1), lookup O(1) via primary key hash index.
+-- Note: `data` and `content` are nullable so S3/MinIO-offloaded blobs only store metadata here.
 CREATE TABLE IF NOT EXISTS git_blobs (
-    hash       VARCHAR(64)  PRIMARY KEY,   -- SHA-256 hex digest of file content
-    content    TEXT         NOT NULL,
-    size_bytes BIGINT       NOT NULL,
+    hash       CHAR(64)     PRIMARY KEY,   -- SHA-256 hex digest of file content
+    data       BYTEA,                      -- Binary payload (empty/NULL when offloaded to S3/MinIO)
+    content    TEXT,                       -- Legacy nullable text column
+    size_bytes BIGINT       NOT NULL CHECK (size_bytes >= 0),
     created_at TIMESTAMPTZ  DEFAULT NOW()
 );
 
 CREATE INDEX IF NOT EXISTS idx_git_blobs_size ON git_blobs(size_bytes);
 
 -- 8b. GIT TREES
--- Purpose: Content-addressed directory nodes whose hash commits the entire
---          sub-tree. Identical sub-trees across snapshots share one row.
--- Under the Hood: `entries` is a canonical sorted JSONB array of
---          { name, type: 'blob'|'tree', hash, path, language, sizeBytes }.
---          The tree hash is computed over the deterministically sorted JSON,
---          making hashes stable regardless of traversal order.
--- Complexity: Insert O(1), O(1) unchanged sub-tree comparison.
 CREATE TABLE IF NOT EXISTS git_trees (
-    hash       VARCHAR(64)  PRIMARY KEY,   -- SHA-256 hex digest of sorted JSON entries
-    entries    JSONB        NOT NULL,       -- Array of { name, type, hash, path, language }
+    hash       CHAR(64)     PRIMARY KEY,   -- SHA-256 hex digest of sorted JSON entries
+    entries    JSONB        NOT NULL,      -- Array of { name, type, hash, path, language, sizeBytes }
     created_at TIMESTAMPTZ  DEFAULT NOW()
 );
 
 -- 8c. GIT COMMITS
--- Purpose: Immutable snapshot milestone records forming a singly-linked
---          parent chain per workspace (analogous to git commits).
--- Under the Hood: `root_tree_hash` references the Merkle root of the
---          workspace at the time of the snapshot. `parent_commit_id` links
---          the previous checkpoint so history is traversable.
--- Design Decision: ON DELETE SET NULL for parent_commit_id preserves the
---          commit record if an ancestor is manually pruned.
--- Complexity: Snapshot creation O(F) blobs + O(1) tree + O(1) commit.
+-- Note: `hash` and `message` are kept alongside `id`/`label` to match existing repository inserts
+--       and stress tests. `created_by` uses ON DELETE SET NULL so deleting one collaborator does
+--       not erase shared workspace snapshots.
 CREATE TABLE IF NOT EXISTS git_commits (
     id               UUID         PRIMARY KEY DEFAULT uuid_generate_v4(),
+    hash             CHAR(64)     UNIQUE,
     workspace_id     UUID         NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
     parent_commit_id UUID         REFERENCES git_commits(id) ON DELETE SET NULL,
-    root_tree_hash   VARCHAR(64)  NOT NULL REFERENCES git_trees(hash),
+    root_tree_hash   CHAR(64)     NOT NULL REFERENCES git_trees(hash),
     label            VARCHAR(255) NOT NULL DEFAULT 'Checkpoint',
-    created_by       UUID         NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    message          TEXT,
+    created_by       UUID         REFERENCES users(id) ON DELETE SET NULL,
     created_at       TIMESTAMPTZ  DEFAULT NOW()
 );
 
-CREATE INDEX IF NOT EXISTS idx_git_commits_workspace ON git_commits(workspace_id);
-CREATE INDEX IF NOT EXISTS idx_git_commits_parent    ON git_commits(parent_commit_id);
-CREATE INDEX IF NOT EXISTS idx_git_commits_created   ON git_commits(workspace_id, created_at DESC) INCLUDE (id, root_tree_hash, label, created_by);
+CREATE INDEX IF NOT EXISTS idx_git_commits_parent  ON git_commits(parent_commit_id);
+CREATE INDEX IF NOT EXISTS idx_git_commits_created ON git_commits(workspace_id, created_at DESC) INCLUDE (id, root_tree_hash, label, created_by);
 
--- 8d. DROP LEGACY SNAPSHOT LIMIT GUARD (no longer needed once CAS is active)
--- Purpose: The eviction trigger was a stopgap to cap storage bloat under the
---          flat-copy model. CAS deduplication makes it redundant.
--- Note: Dropped conditionally — safe to run multiple times.
-DROP TRIGGER  IF EXISTS enforce_snapshot_limit ON workspace_snapshots;
-DROP FUNCTION IF EXISTS evict_old_snapshots();
+-- Add FK from files.blob_hash to git_blobs(hash) now that git_blobs exists.
+ALTER TABLE files
+  ADD CONSTRAINT files_blob_hash_fkey FOREIGN KEY (blob_hash) REFERENCES git_blobs(hash) ON DELETE SET NULL;
