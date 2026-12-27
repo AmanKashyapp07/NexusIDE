@@ -1,11 +1,11 @@
 {
   "benchmark": "Docker Container Pool Lifecycle & Exhaustion Audit",
   "tier": "Tier A (Warm/Fallback) / Tier B (Cold Baseline)",
-  "timestamp": "2026-12-21T17:14:40.315Z",
-  "gitSha": "97f9a7b",
-  "mode": "quick",
+  "timestamp": "2026-12-26T22:04:30.537Z",
+  "gitSha": "32cc622",
+  "mode": "full",
   "environment": {
-    "timestamp": "2026-12-21T17:14:36.370Z",
+    "timestamp": "2026-12-26T22:04:06.971Z",
     "os": {
       "platform": "darwin",
       "release": "27.2.0",
@@ -13,7 +13,7 @@
       "cpus": 10,
       "cpuModel": "Apple M4",
       "totalMemoryGb": 16,
-      "freeMemoryGb": 0.27
+      "freeMemoryGb": 0.15
     },
     "runtime": {
       "node": "v20.20.0",
@@ -25,7 +25,7 @@
         "available": true,
         "version": "29.9.3",
         "socket": "/Users/amankashyap/.docker/run/docker.sock",
-        "containers": 128,
+        "containers": 0,
         "images": 2
       },
       "redis": {
@@ -42,8 +42,8 @@
     }
   },
   "config": {
-    "trials": 2,
-    "benchmarkRunId": "nexus-bench-1797873276363-445070",
+    "trials": 25,
+    "benchmarkRunId": "nexus-bench-1798322646964-316166",
     "image": "sandbox-dev-env:latest",
     "enableWarmPool": true,
     "enableDockerCgroups": true
@@ -51,111 +51,178 @@
   "results": {
     "coldProvisioning": {
       "samplesMs": [
-        132.12,
-        100.93
+        181.28,
+        70.95,
+        68.59,
+        67.28,
+        72.34,
+        73.79,
+        67.17,
+        66.3,
+        74.42,
+        77.21,
+        64.65,
+        68.98,
+        70.05,
+        72.46,
+        90.04,
+        89.83,
+        78.23,
+        71.74,
+        80.9,
+        73.61,
+        78.79,
+        81.31,
+        76.48,
+        77.71,
+        74.44
       ],
       "stats": {
-        "n": 2,
-        "min": 100.93,
-        "max": 132.12,
-        "mean": 116.525,
-        "median": 116.525,
-        "q25": 100.93,
-        "q75": 100.93,
-        "iqr": 0,
-        "p95": 132.12,
-        "p99": 132.12,
-        "p95SampleWarning": "Sample size n=2 insufficient for distinct p95 (floor(n*0.95)=1 selects max observation; requires n>=21)",
-        "p99SampleWarning": "Sample size n=2 insufficient for distinct p99 (floor(n*0.99)=1 selects max observation; requires n>=101)",
-        "stddev": 15.595,
-        "opsPerSec": 9
+        "n": 25,
+        "min": 64.65,
+        "max": 181.28,
+        "mean": 78.742,
+        "median": 73.79,
+        "q25": 70.05,
+        "q75": 78.23,
+        "iqr": 8.18,
+        "p95": 90.04,
+        "p99": 181.28,
+        "p99SampleWarning": "Sample size n=25 insufficient for distinct p99 (floor(n*0.99)=24 selects max observation; requires n>=101)",
+        "stddev": 21.868243,
+        "opsPerSec": 14
       }
     },
     "warmCheckout": {
       "samplesMs": [
-        0.2106,
-        0.4438
+        0.2724,
+        0.2497,
+        0.4428,
+        0.4148,
+        0.415,
+        0.6967,
+        0.3425,
+        0.6011,
+        0.2698,
+        0.2562,
+        0.611,
+        0.2849,
+        0.293,
+        0.3576,
+        0.2686,
+        0.2295,
+        0.2794,
+        0.2545,
+        0.2682,
+        0.2323,
+        0.2742,
+        0.1938,
+        0.312,
+        0.261,
+        0.2573
       ],
       "stats": {
-        "n": 2,
-        "min": 0.2106,
-        "max": 0.4438,
-        "mean": 0.3272,
-        "median": 0.3272,
-        "q25": 0.2106,
-        "q75": 0.2106,
-        "iqr": 0,
-        "p95": 0.4438,
-        "p99": 0.4438,
-        "p95SampleWarning": "Sample size n=2 insufficient for distinct p95 (floor(n*0.95)=1 selects max observation; requires n>=21)",
-        "p99SampleWarning": "Sample size n=2 insufficient for distinct p99 (floor(n*0.99)=1 selects max observation; requires n>=101)",
-        "stddev": 0.1166,
-        "opsPerSec": 3056
+        "n": 25,
+        "min": 0.1938,
+        "max": 0.6967,
+        "mean": 0.333532,
+        "median": 0.2742,
+        "q25": 0.2573,
+        "q75": 0.3576,
+        "iqr": 0.1003,
+        "p95": 0.611,
+        "p99": 0.6967,
+        "p99SampleWarning": "Sample size n=25 insufficient for distinct p99 (floor(n*0.99)=24 selects max observation; requires n>=101)",
+        "stddev": 0.127191,
+        "opsPerSec": 3647
       },
       "verifiedPrewarmed": true
     },
     "onDemandFallback": {
       "samplesMs": [
-        95.79,
-        95.5
+        94.79,
+        81.34,
+        92.5,
+        84.62,
+        87.57,
+        87.4,
+        90.71,
+        87.11,
+        92.91,
+        93.95,
+        92.54,
+        88.83,
+        84.96,
+        95.47,
+        99.53,
+        95.65,
+        92.98,
+        92.76,
+        92.56,
+        105.46,
+        96.72,
+        95.47,
+        93.09,
+        99.36,
+        98.21
       ],
       "stats": {
-        "n": 2,
-        "min": 95.5,
-        "max": 95.79,
-        "mean": 95.645,
-        "median": 95.645,
-        "q25": 95.5,
-        "q75": 95.5,
-        "iqr": 0,
-        "p95": 95.79,
-        "p99": 95.79,
-        "p95SampleWarning": "Sample size n=2 insufficient for distinct p95 (floor(n*0.95)=1 selects max observation; requires n>=21)",
-        "p99SampleWarning": "Sample size n=2 insufficient for distinct p99 (floor(n*0.99)=1 selects max observation; requires n>=101)",
-        "stddev": 0.145,
-        "opsPerSec": 10
+        "n": 25,
+        "min": 81.34,
+        "max": 105.46,
+        "mean": 92.6596,
+        "median": 92.91,
+        "q25": 88.83,
+        "q75": 95.47,
+        "iqr": 6.64,
+        "p95": 99.53,
+        "p99": 105.46,
+        "p99SampleWarning": "Sample size n=25 insufficient for distinct p99 (floor(n*0.99)=24 selects max observation; requires n>=101)",
+        "stddev": 5.251589,
+        "opsPerSec": 11
       },
       "verifiedEmptyPoolBeforeEachPop": true
     },
     "comparison": {
-      "coldMedianMs": 116.525,
-      "warmCheckoutMedianMs": 0.3272,
-      "onDemandFallbackMedianMs": 95.645,
-      "warmCheckoutSpeedupVsCold": 356.1,
-      "warmCheckoutLatencyReductionPct": 99.72,
+      "coldMedianMs": 73.79,
+      "warmCheckoutMedianMs": 0.2742,
+      "onDemandFallbackMedianMs": 92.91,
+      "warmCheckoutSpeedupVsCold": 269.1,
+      "warmCheckoutLatencyReductionPct": 99.63,
       "onDemandMatchesColdProvisioning": true
     },
     "e2eWorkspaceReady": {
-      "trials": 2,
+      "trials": 5,
       "samplesMs": [
-        18.58,
-        16.98
+        21.28,
+        18.64,
+        18.76,
+        19.37,
+        19.63
       ],
       "stats": {
-        "n": 2,
-        "min": 16.98,
-        "max": 18.58,
-        "mean": 17.78,
-        "median": 17.78,
-        "q25": 16.98,
-        "q75": 16.98,
-        "iqr": 0,
-        "p95": 18.58,
-        "p99": 18.58,
-        "p95SampleWarning": "Sample size n=2 insufficient for distinct p95 (floor(n*0.95)=1 selects max observation; requires n>=21)",
-        "p99SampleWarning": "Sample size n=2 insufficient for distinct p99 (floor(n*0.99)=1 selects max observation; requires n>=101)",
-        "stddev": 0.8,
-        "opsPerSec": 56
+        "n": 5,
+        "min": 18.64,
+        "max": 21.28,
+        "mean": 19.536,
+        "median": 19.37,
+        "q25": 18.76,
+        "q75": 19.63,
+        "iqr": 0.87,
+        "p95": 21.28,
+        "p99": 21.28,
+        "p95SampleWarning": "Sample size n=5 insufficient for distinct p95 (floor(n*0.95)=4 selects max observation; requires n>=21)",
+        "p99SampleWarning": "Sample size n=5 insufficient for distinct p99 (floor(n*0.99)=4 selects max observation; requires n>=101)",
+        "stddev": 0.946881,
+        "opsPerSec": 52
       }
     },
     "cleanupVerification": {
-      "benchmarkRunId": "nexus-bench-1797873276363-445070",
-      "removedContainersCount": 14,
+      "benchmarkRunId": "nexus-bench-1798322646964-316166",
+      "removedContainersCount": 132,
       "zeroOrphansVerified": true,
       "remainingBenchmarkContainers": 0
     }
   },
-  "warnings": [
-    "n=2 observations per condition. Tail percentiles (p95/p99) reflect max observation in small sample size."
-  ]
+  "warnings": []
 }
