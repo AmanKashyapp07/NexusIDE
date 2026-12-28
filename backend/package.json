@@ -29,15 +29,15 @@
     "compression": "^1.7.5",
     "cors": "^2.8.6",
     "dockerode": "^5.0.0",
-    "dotenv": "^17.4.2",
+    "dotenv": "^18.0.10",
     "express": "^5.2.1",
-    "http-proxy-middleware": "^3.0.7",
-    "ioredis": "^5.4.2",
+    "http-proxy-middleware": "^4.2.2",
+    "ioredis": "^6.2.0",
     "jsonwebtoken": "^9.0.3",
     "pg": "^8.21.0",
     "socket.io": "^4.8.3",
     "ws": "^8.21.0",
-    "y-websocket": "^1.5.0",
+    "y-websocket": "^3.1.0",
     "yjs": "^13.6.31"
   },
   "devDependencies": {
@@ -48,17 +48,17 @@
     "@types/dockerode": "^4.0.1",
     "@types/express": "^5.0.6",
     "@types/jsonwebtoken": "^9.0.10",
-    "@types/node": "^25.9.1",
+    "@types/node": "^26.6.12",
     "@types/pg": "^8.20.0",
     "@types/supertest": "^7.2.0",
     "@types/tar-stream": "^3.1.4",
     "@types/ws": "^8.18.1",
-    "@vitest/coverage-v8": "^4.1.12",
-    "fast-check": "^4.9.0",
+    "@vitest/coverage-v8": "^5.1.2",
+    "fast-check": "^5.0.1",
     "socket.io-client": "^4.8.3",
     "supertest": "^7.2.2",
     "tsx": "^4.22.4",
-    "typescript": "^6.0.3",
-    "vitest": "^4.1.9"
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
   }
 }
