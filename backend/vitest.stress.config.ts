@@ -14,7 +14,7 @@ export default defineConfig({
       '../testing/chaos/**/*.test.ts',
       '../testing/crdt-stress/**/*.test.ts',
       '../testing/pty-stress/**/*.test.ts',
-      '../testing/db/brutal_stress.test.ts',
+      '../testing/db/brutal-stress.test.ts',
     ],
     exclude: ['**/node_modules/**', '../testing/node_modules/**', '../testing/_quarantine/**'],
   },

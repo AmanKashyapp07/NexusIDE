@@ -24,11 +24,11 @@ Browser IDEs break down in the same three places: **keystroke writes hammer Post
 
 | Headline Result | Measured | Baseline |
 | :--- | :--- | :--- |
-| **Warm Sandbox Checkout** | **0.27 ms** median (**357× faster**) | 96.44 ms cold boot |
-| **Redis Write-Behind Burst (500 edits)** | **0.23 ms** (**61.9× faster**) | 14.07 ms sequential |
-| **10-Client CRDT Convergence** | **32.85 ms** median (bit-for-bit) | — |
+| **Warm Sandbox Checkout** | **0.261 ms** median (**283.5× faster**) | 73.84 ms cold boot (`n=25`, fallback 90.41 ms) |
+| **Redis Write-Behind Burst (500 edits)** | **0.225 ms** (**62.2× faster**) | 14.01 ms sequential |
+| **10-Client CRDT Convergence** | **31.92 ms** median (bit-for-bit) | — |
 | **PTY WebSocket Framing (1,000 chunks)** | **4 frames** (**99.6% fewer**) | 1,000 raw frames |
-| **Merkle DAG Snapshot (100 files)** | **0.0852 ms** (**61.34% dedup**) | Naive full-tree copy |
+| **Merkle DAG Snapshot (100 files)** | **0.0872 ms** (**61.32% dedup**) | Naive full-tree copy |
 
 ---
 
@@ -53,12 +53,12 @@ Keystrokes push into Redis Lists via non-blocking pipelines (`< 0.3 ms`). Every 
 ![03 — Persistence Pipeline](./assets/NexusIDE-03-Persistence-Pipeline.png)
 
 ### 3. Pre-Warmed Docker Pool & Direct Bind-Mount Sync
-Idle `sandbox-dev-env:latest` containers wait in a pre-warmed queue with strict cgroup caps (`1 GB RAM`, `0 swap`, `1.5 CPU`, `500 PIDs`, `256 MB /tmp`), never recycled after exit. Workspace file reads/writes bypass `docker exec` and `tar-stream` via path-safe host `fs.promises` and a ref-counted, diff-gated watcher.
+Idle `sandbox-dev-env:latest` containers wait in a pre-warmed queue with strict cgroup caps when `enableDockerCgroups=true` (`1 GB RAM`, `0 swap`, `1.5 CPU`, `500 PIDs`, `256 MB /tmp`; off by default when `DEMO_LIGHT=true`), never recycled after exit. Workspace file reads/writes bypass `docker exec` and `tar-stream` via path-safe host `fs.promises` and a ref-counted, diff-gated watcher.
 
 ![04 — Sandbox Infrastructure](./assets/NexusIDE-04-Sandbox-Infrastructure.png)
 
 ### 4. SHA-256 Merkle DAG Snapshots + S3/MinIO Offloading
-Snapshots hash file contents into globally deduplicated `git_blobs` (SQL hash check skips redundant `HeadObject` calls before offloading payloads to MinIO/S3), store sorted manifests in `git_trees`, restore atomically in one batched `unnest()` transaction, and reclaim orphans via a CTE-based, 5-minute grace-locked garbage collector.
+Snapshots hash file contents into globally deduplicated `git_blobs` (SQL hash check skips redundant `HeadObject` calls before offloading payloads to MinIO/S3), store sorted manifests in `git_trees`, restore via one batched `unnest()` PostgreSQL transaction (plus Yjs RAM update, cache invalidation & async host FS sync — *not* cross-store atomic), and reclaim orphans via a CTE-based, 5-minute grace-locked garbage collector.
 
 ![06 — Snapshot Storage](./assets/NexusIDE-06-Snapshot-Storage.png)
 
@@ -67,8 +67,8 @@ Snapshots hash file contents into globally deduplicated `git_blobs` (SQL hash ch
 ## Honest Trade-Offs (v1 → v2)
 
 - **Pub/Sub is fire-and-forget:** Brief pod disconnects drop deltas (client state vectors reconcile on rejoin); v2 moves to Redis Streams with replayable consumer offsets.
-- **~1s burst window on Redis crash:** Post-commit Lua `LTRIM` protects SQL commits, while an adaptive debouncer checkpoints `files.yjs_state`; v2 adds Redis Streams `XACK` + AOF.
-- **Shared host kernel in Docker:** `CapDrop ALL` and cgroup limits isolate resource abuse, but hostile multi-tenancy needs non-root users and Firecracker/gVisor microVMs.
+- **~1s burst window on Redis crash:** Post-commit Lua `LTRIM` protects SQL commits, while an adaptive debouncer checkpoints `files.yjs_state` (`flushAllDirtyBuffers()` does not yet acquire the per-file lock); v2 adds Redis Streams `XACK` + AOF.
+- **Shared host kernel in Docker:** When enabled, `CapDrop ALL` and cgroup limits isolate resource abuse, but v1 still runs as root with a parent `/workspaces` mount and default bridge networking (`github_token` is also plaintext); hostile multi-tenancy needs per-workspace mounts, non-root UIDs, encrypted tokens, and Firecracker/gVisor microVMs.
 
 ---
 
@@ -98,14 +98,16 @@ npm run typecheck && npm run test:all   # 271 quick-suite tests across 71 files
 
 | Subsystem | Metric | Baseline | Measured | Gain | Scope |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Docker Pool** | Allocation latency (n=25) | 96.44 ms cold | **0.2699 ms** warm | **357.3× faster** | Tier A/B (Docker 29.9.3) |
+| **Docker Pool** | Allocation latency (n=25) | 73.84 ms cold | **0.2605 ms** warm | **283.5× faster** | Tier A/B (Docker 29.9.3; fallback 90.41 ms) |
 | **Terminal Buffer** | 1,000 chunks framing | 1,000 frames | **4 frames** | **99.6% drop** | Tier A (WS TCP) |
-| **Redis Buffer** | 500-update burst (n=5) | 14.07 ms seq | **0.23 ms** pipelined | **61.9× faster** | Tier A (Redis 8.8) |
-| **Redis → PG** | 50 edits write coalescing | 50 INSERTs | **1 row (4.01 ms)** | **98.0% fewer writes** | Tier A (Live Redis+PG) |
-| **PostgreSQL** | 100-row multi-row INSERT | 0.1037 ms/row | **0.003332 ms/row** | **300K rows/s cap** | Tier B (Direct SQL) |
-| **Merkle CAS** | 100-file DAG / dedup | Full copy | **0.0852 ms / 61.34%** | **11,742 DAGs/s** | Tier B (Algorithm) |
-| **CRDT Sync** | 2 / 5 / 10 clients | — | **5.45 / 14.28 / 32.85 ms** | Bit-for-bit | Tier B (WSSharedDoc) |
-| **Cursor Codec** | 100-user payload (prototype) | 6,798 B JSON | **800 B** (8B packed) | **88.23% smaller** | Tier D (Prototype) |
+| **Redis Buffer** | 500-update burst (n=5) | 14.01 ms seq | **0.225 ms** pipelined | **62.2× faster** | Tier A (Redis 8.8, RTT only) |
+| **Redis → PG** | 50 edits write coalescing | 50 INSERTs | **1 row (7.74 ms)** | **98.0% fewer writes** | Tier A (Live Redis+PG) |
+| **PostgreSQL** | 100-row multi-row INSERT | 0.1028 ms/row | **0.00421 ms/row** | **238K rows/s cap** | Tier B (Direct SQL) |
+| **Merkle CAS** | 100-file DAG / dedup | Full copy | **0.0872 ms / 61.32%** | **11,472 DAGs/s** | Tier B (In-memory / logical bytes) |
+| **CRDT Sync** | 2 / 5 / 10 clients | — | **5.12 / 14.35 / 31.92 ms** | Bit-for-bit | Tier B (Loopback WSSharedDoc) |
+| **Cursor Codec** | 100-user payload (prototype) | 6,798 B JSON | **800 B** (8B packed) | **88.23% smaller** | Tier D (Unused; 7.28% hash collision risk) |
+
+*Fresh full-suite rerun: **Dec 29, 2026** (`gitSha: 7ca841c`).*
 
 Full methodology & raw JSON: [benchmarks/BENCHMARK_REPORT.md](benchmarks/BENCHMARK_REPORT.md) · [benchmarks/README.md](benchmarks/README.md)
 

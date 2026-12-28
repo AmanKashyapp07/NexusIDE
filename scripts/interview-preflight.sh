@@ -119,6 +119,14 @@ else
   fail "Redis not reachable at $REDIS_HOST_VAL:$REDIS_PORT_VAL"
 fi
 
+# 5b. MinIO / S3 Object Storage (optional; snapshots fall back to PostgreSQL BYTEA)
+MINIO_URL="http://127.0.0.1:9000/minio/health/live"
+if command -v curl &>/dev/null && curl -fsS --max-time 2 "$MINIO_URL" >/dev/null 2>&1; then
+  ok "MinIO reachable (127.0.0.1:9000)"
+else
+  warn "MinIO not reachable on :9000 (snapshots fall back to PG BYTEA). Start with: docker compose up -d minio"
+fi
+
 # 6. Ports 4000 & 5173
 for port in 4000 5173; do
   PIDS=$(lsof -ti:"$port" 2>/dev/null || true)

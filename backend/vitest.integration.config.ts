@@ -26,7 +26,7 @@ export default defineConfig({
       '../testing/chaos/**',
       '../testing/crdt-stress/**',
       '../testing/pty-stress/**',
-      '../testing/db/brutal_stress.test.ts',
+      '../testing/db/brutal-stress.test.ts',
     ],
   },
 });

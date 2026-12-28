@@ -1,11 +1,11 @@
 {
   "benchmark": "Real-Time Yjs CRDT Collaboration (Production WSSharedDoc)",
   "tier": "Tier B (WSSharedDoc WS / Single-Host Redis Pub/Sub) / Tier D (In-Memory Microbenchmarks)",
-  "timestamp": "2026-12-21T16:55:36.941Z",
-  "gitSha": "524d699",
+  "timestamp": "2026-12-28T21:12:44.010Z",
+  "gitSha": "7ca841c",
   "mode": "full",
   "environment": {
-    "timestamp": "2026-12-21T16:55:36.360Z",
+    "timestamp": "2026-12-28T21:12:43.418Z",
     "os": {
       "platform": "darwin",
       "release": "27.2.0",
@@ -13,7 +13,7 @@
       "cpus": 10,
       "cpuModel": "Apple M4",
       "totalMemoryGb": 16,
-      "freeMemoryGb": 0.24
+      "freeMemoryGb": 0.25
     },
     "runtime": {
       "node": "v20.20.0",
@@ -25,8 +25,8 @@
         "available": true,
         "version": "29.9.3",
         "socket": "/Users/amankashyap/.docker/run/docker.sock",
-        "containers": 128,
-        "images": 2
+        "containers": 0,
+        "images": 3
       },
       "redis": {
         "available": true,
@@ -54,22 +54,22 @@
     "level1_localLibrary": {
       "100": {
         "insertions": 100,
-        "elapsedMs": 1.651,
-        "insertionsPerSec": 60553,
+        "elapsedMs": 2.571,
+        "insertionsPerSec": 38893,
         "encodedStateBytes": 120,
         "bytesPerChar": 1.2
       },
       "1000": {
         "insertions": 1000,
-        "elapsedMs": 4.284,
-        "insertionsPerSec": 233411,
+        "elapsedMs": 4.785,
+        "insertionsPerSec": 208996,
         "encodedStateBytes": 1021,
         "bytesPerChar": 1.02
       },
       "5000": {
         "insertions": 5000,
-        "elapsedMs": 12.682,
-        "insertionsPerSec": 394263,
+        "elapsedMs": 14.364,
+        "insertionsPerSec": 348081,
         "encodedStateBytes": 5021,
         "bytesPerChar": 1
       }
@@ -80,22 +80,22 @@
         "trials": 3,
         "editsPerClient": 20,
         "totalEdits": 40,
-        "exactConvergenceMs": 5.45,
+        "exactConvergenceMs": 5.12,
         "stats": {
           "n": 3,
-          "min": 4.767125,
-          "max": 13.357333,
-          "mean": 7.857528,
-          "median": 5.448125,
-          "q25": 4.767125,
-          "q75": 5.448125,
-          "iqr": 0.681,
-          "p95": 13.357333,
-          "p99": 13.357333,
+          "min": 4.994292,
+          "max": 8.891125,
+          "mean": 6.335,
+          "median": 5.119584,
+          "q25": 4.994292,
+          "q75": 5.119584,
+          "iqr": 0.125292,
+          "p95": 8.891125,
+          "p99": 8.891125,
           "p95SampleWarning": "Sample size n=3 insufficient for distinct p95 (floor(n*0.95)=2 selects max observation; requires n>=21)",
           "p99SampleWarning": "Sample size n=3 insufficient for distinct p99 (floor(n*0.99)=2 selects max observation; requires n>=101)",
-          "stddev": 3.898875,
-          "opsPerSec": 184
+          "stddev": 1.808177,
+          "opsPerSec": 195
         },
         "allClientsBitIdentical": true,
         "stateVectorConvergenceVerified": true
@@ -105,21 +105,21 @@
         "trials": 3,
         "editsPerClient": 20,
         "totalEdits": 100,
-        "exactConvergenceMs": 14.28,
+        "exactConvergenceMs": 14.35,
         "stats": {
           "n": 3,
-          "min": 11.260792,
-          "max": 18.803333,
-          "mean": 14.781986,
-          "median": 14.281833,
-          "q25": 11.260792,
-          "q75": 14.281833,
-          "iqr": 3.021041,
-          "p95": 18.803333,
-          "p99": 18.803333,
+          "min": 11.95425,
+          "max": 27.441125,
+          "mean": 17.915486,
+          "median": 14.351084,
+          "q25": 11.95425,
+          "q75": 14.351084,
+          "iqr": 2.396834,
+          "p95": 27.441125,
+          "p99": 27.441125,
           "p95SampleWarning": "Sample size n=3 insufficient for distinct p95 (floor(n*0.95)=2 selects max observation; requires n>=21)",
           "p99SampleWarning": "Sample size n=3 insufficient for distinct p99 (floor(n*0.99)=2 selects max observation; requires n>=101)",
-          "stddev": 3.099473,
+          "stddev": 6.806347,
           "opsPerSec": 70
         },
         "allClientsBitIdentical": true,
@@ -130,22 +130,22 @@
         "trials": 3,
         "editsPerClient": 20,
         "totalEdits": 200,
-        "exactConvergenceMs": 32.85,
+        "exactConvergenceMs": 31.92,
         "stats": {
           "n": 3,
-          "min": 29.721833,
-          "max": 40.035542,
-          "mean": 34.203778,
-          "median": 32.853959,
-          "q25": 29.721833,
-          "q75": 32.853959,
-          "iqr": 3.132126,
-          "p95": 40.035542,
-          "p99": 40.035542,
+          "min": 29.740667,
+          "max": 34.065417,
+          "mean": 31.908042,
+          "median": 31.918042,
+          "q25": 29.740667,
+          "q75": 31.918042,
+          "iqr": 2.177375,
+          "p95": 34.065417,
+          "p99": 34.065417,
           "p95SampleWarning": "Sample size n=3 insufficient for distinct p95 (floor(n*0.95)=2 selects max observation; requires n>=21)",
           "p99SampleWarning": "Sample size n=3 insufficient for distinct p99 (floor(n*0.99)=2 selects max observation; requires n>=101)",
-          "stddev": 4.31738,
-          "opsPerSec": 30
+          "stddev": 1.765586,
+          "opsPerSec": 31
         },
         "allClientsBitIdentical": true,
         "stateVectorConvergenceVerified": true
@@ -155,18 +155,18 @@
       "iterations": 50,
       "propagationStats": {
         "n": 50,
-        "min": 0.073625,
-        "max": 0.173417,
-        "mean": 0.084112,
-        "median": 0.079876,
-        "q25": 0.077667,
-        "q75": 0.087334,
-        "iqr": 0.009667,
-        "p95": 0.097958,
-        "p99": 0.173417,
+        "min": 0.062542,
+        "max": 0.237792,
+        "mean": 0.07995,
+        "median": 0.071979,
+        "q25": 0.068,
+        "q75": 0.075958,
+        "iqr": 0.007958,
+        "p95": 0.145041,
+        "p99": 0.237792,
         "p99SampleWarning": "Sample size n=50 insufficient for distinct p99 (floor(n*0.99)=49 selects max observation; requires n>=101)",
-        "stddev": 0.014505,
-        "opsPerSec": 12519
+        "stddev": 0.029501,
+        "opsPerSec": 13893
       },
       "crossInstanceConvergenceVerified": true,
       "replicatedCharacters": 50
@@ -177,8 +177,8 @@
         "deletedPct": 0,
         "remainingChars": 1000,
         "gcFalseStateVectorBytes": 1021,
-        "freshDocStateVectorBytes": 1021,
-        "tombstoneInflationPct": 0
+        "freshDocStateVectorBytes": 1020,
+        "tombstoneInflationPct": 0.1
       },
       "25%_deleted": {
         "initialChars": 1000,
@@ -193,8 +193,8 @@
         "deletedPct": 50,
         "remainingChars": 500,
         "gcFalseStateVectorBytes": 1040,
-        "freshDocStateVectorBytes": 521,
-        "tombstoneInflationPct": 99.62
+        "freshDocStateVectorBytes": 520,
+        "tombstoneInflationPct": 100
       },
       "75%_deleted": {
         "initialChars": 1000,
