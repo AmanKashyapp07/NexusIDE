@@ -1,115 +1,142 @@
 <div align="center">
 
+<sub><b>ENGINEERING SHOWCASE &nbsp;·&nbsp; ISSUE 03 &nbsp;·&nbsp; v3.1.0 &nbsp;·&nbsp; DEC 2026</b></sub>
+
 # NexusIDE
 
-### Multiplayer in-browser IDE with real-time CRDT sync, pre-warmed Docker sandboxes, and Merkle DAG snapshots.
+### *Google Docs speed meets real Linux sandboxes, inside a single browser tab.*
 
-[![TypeScript](https://img.shields.io/badge/TypeScript-6.0-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
-[![Yjs](https://img.shields.io/badge/CRDT-Yjs-FF6B6B)](https://github.com/yjs/yjs)
-[![Docker](https://img.shields.io/badge/Sandbox-Docker_cgroups-2496ED?logo=docker&logoColor=white)](https://www.docker.com/)
-[![Redis](https://img.shields.io/badge/Mesh-Redis_7-DC382D?logo=redis&logoColor=white)](https://redis.io/)
-[![PostgreSQL](https://img.shields.io/badge/Storage-PostgreSQL_16-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
-[![Tests](https://img.shields.io/badge/Tests-271_Passing-6E9F18?logo=vitest&logoColor=white)](https://vitest.dev/)
+A multiplayer cloud IDE built for pair debugging, technical interviews, and zero-setup coding. It combines conflict-free live editing, pre-warmed Docker terminals, pipelined persistence, and deduplicated snapshots.
 
-[Repository](https://github.com/AmanKashyapp07/NexusIDE) · [Benchmark Report](benchmarks/BENCHMARK_REPORT.md) · [Resume Metrics](benchmarks/RESUME_METRICS.md)
+<br/>
+
+[![TypeScript](https://img.shields.io/badge/TypeScript-6.0-111827?style=flat-square&logo=typescript&logoColor=3178C6)](https://www.typescriptlang.org/)
+[![React](https://img.shields.io/badge/React-19-111827?style=flat-square&logo=react&logoColor=61DAFB)](https://react.dev/)
+[![Yjs](https://img.shields.io/badge/CRDT-Yjs-111827?style=flat-square)](https://github.com/yjs/yjs)
+[![Docker](https://img.shields.io/badge/Docker-dockerode-111827?style=flat-square&logo=docker&logoColor=2496ED)](https://www.docker.com/)
+[![Redis](https://img.shields.io/badge/Redis-7-111827?style=flat-square&logo=redis&logoColor=DC382D)](https://redis.io/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-111827?style=flat-square&logo=postgresql&logoColor=4169E1)](https://www.postgresql.org/)
+[![License](https://img.shields.io/badge/License-MIT-111827?style=flat-square)](LICENSE)
+
+[**Release `v3.1.0`**](https://github.com/AmanKashyapp07/NexusIDE/releases/tag/v3.1.0) &nbsp;·&nbsp; [**Benchmark Report**](benchmarks/BENCHMARK_REPORT.md) &nbsp;·&nbsp; [**Security Policy**](SECURITY.md) &nbsp;·&nbsp; [**Run Locally ↓**](#run-it-in-60-seconds)
 
 </div>
 
 ---
 
-## Why NexusIDE
+## By the Numbers
 
-Browser IDEs break down in the same three places: **keystroke writes hammer Postgres**, **on-demand Docker boots stall workspace open**, and **full-copy snapshots bloat storage**. NexusIDE solves all three on a single port (`:4000`) with real-time collaboration and isolated `/dev/pts` Linux terminals.
+| **0.26 ms** | **283.5×** | **31.9 ms** | **62.2×** | **61.3%** |
+| :---: | :---: | :---: | :---: | :---: |
+| Warm sandbox checkout *(vs `73.84 ms` cold)* | Faster pool allocation *(`n=25`)* | 10-client CRDT convergence *(200 edits)* | Faster Redis burst *(500 calls pipelined)* | Logical content dedup *(100-file Merkle DAG)* |
 
-| Headline Result | Measured | Baseline |
+> *Measured locally on Apple M4 (`gitSha: 7ca841c`, **Dec 29, 2026**) with live Docker, Redis, and PostgreSQL. Exact workload boundaries are listed below.*
+
+---
+
+## The Problem
+
+> *"Setting up a dev environment shouldn't take longer than solving the bug."*
+
+Browser IDEs quietly fail in **three predictable places** once more than one developer opens a workspace:
+
+1. **Keystrokes hammer the database:** naive per-edit SQL writes saturate locks, WAL, and connection pools during fast typing bursts.
+2. **Cold container boots stall the first click:** waiting for Docker to provision a fresh runtime makes opening a workspace feel sluggish.
+3. **Full-copy snapshots balloon storage:** saving entire project trees on every checkpoint duplicates unchanged files over and over.
+
+**NexusIDE was engineered to solve all three on a single port (`:4000`), without sacrificing conflict-free collaboration or honest isolation boundaries.**
+
+---
+
+## Four Engineering Bets
+
+### 01 &nbsp;·&nbsp; Two-Lane Real-Time Sync *(No Echo Loops, No Locks)*
+Most collaborative apps cram everything through one heavy JSON socket. NexusIDE splits port `:4000` into **two dedicated lanes**:
+
+- **Fast lane (raw `ws`):** zero-envelope binary frames for **Yjs CRDT** edits and live terminal byte streams.
+- **Control lane (Socket.IO):** workspace presence, file-tree updates, and UI events.
+
+Every open file maintains an isolated shared CRDT document (with garbage collection disabled so tombstones remain available for history and blame). Reconnecting clients exchange compact **state vectors** to fetch only missing deltas, server-side RBAC drops write frames from read-only sockets, and remote updates arriving via Redis Pub/Sub are tagged by origin so nodes never echo, double-buffer, or double-save.
+
+---
+
+### 02 &nbsp;·&nbsp; Write-Behind Persistence *(Shielding PostgreSQL)*
+Instead of pushing every keystroke to disk, incoming CRDT deltas pipeline into per-file **Redis Lists** and a dirty-file tracking set in **`0.225 ms`** for 500 calls, down from `14.01 ms` sequential (**`62.2×` faster**, **`98.39%` less RTT**).
+
+Once every second, a background worker merges up to 10 dirty files into a single CRDT update, writes **one batched SQL insert** into PostgreSQL (`50 edits → 1 row`), and trims only the committed prefix using an atomic **Lua script** so edits arriving mid-flush are never lost. An adaptive debouncer scales full document checkpoints from `800 ms` to `2.5 s` (hard ceiling `5 s`).
+
+---
+
+### 03 &nbsp;·&nbsp; Pre-Warmed Docker Pool & Zero-Exec File Sync
+A warm pool keeps fresh dev-environment containers pre-booted for **`O(1)` checkout**: **`0.2605 ms`** warm pop vs **`73.84 ms`** cold boot (**`283.5×` faster**, `90.41 ms` empty-pool fallback, `19.83 ms` end-to-end shell-ready). **Containers are never recycled across workspaces**; they are destroyed after a 5-minute disconnect grace window to prevent cross-tenant state bleed.
+
+When container resource limits are enabled, sandboxes enforce strict Linux caps: **`1 GB RAM` · `0 swap` · `1.5 CPU` · `500 PIDs` · `256 MB /tmp` · all Linux capabilities dropped**. File sync bypasses slow container-exec and tar-streaming calls entirely in favor of path-safe host filesystem operations, symlink escape checks, and a single shared ref-counted watcher per workspace.
+
+---
+
+### 04 &nbsp;·&nbsp; SHA-256 Merkle CAS Snapshots
+Every snapshot hashes file contents with **SHA-256** into globally deduplicated blob storage, skipping redundant S3/MinIO existence checks with a single bulk SQL lookup and falling back cleanly to PostgreSQL binary storage when MinIO is offline.
+
+Directory state is stored as canonical sorted JSON, commits are capped at 10 per workspace, and orphaned blobs are swept by a 5-minute grace-locked garbage collector. Restore runs a single batched PostgreSQL transaction, clears Redis caches post-commit, and syncs files back to the container mount.
+
+---
+
+## Transparency: Where v1 Stops
+
+Good engineering means knowing your exact edges and shipping cleanly without overselling them.
+
+| Area | Current v1 Reality | Path to Multi-Tenant Production |
 | :--- | :--- | :--- |
-| **Warm Sandbox Checkout** | **0.261 ms** median (**283.5× faster**) | 73.84 ms cold boot (`n=25`, fallback 90.41 ms) |
-| **Redis Write-Behind Burst (500 edits)** | **0.225 ms** (**62.2× faster**) | 14.01 ms sequential |
-| **10-Client CRDT Convergence** | **31.92 ms** median (bit-for-bit) | — |
-| **PTY WebSocket Framing (1,000 chunks)** | **4 frames** (**99.6% fewer**) | 1,000 raw frames |
-| **Merkle DAG Snapshot (100 files)** | **0.0872 ms** (**61.32% dedup**) | Naive full-tree copy |
+| **Container isolation** | Runs as `root`, parent workspace mount, default bridge net; cgroups off in lightweight demo mode | Per-workspace mounts, non-root UIDs, restricted egress, Firecracker / gVisor microVMs |
+| **Pub/Sub & flush locks** | Redis Pub/Sub drops offline events (state vectors recover docs); `~1s` crash loss window; batch flush lacks per-file lock | Redis Streams (ack after PG commit) + AOF + distributed lock on batch flushes |
+| **Snapshot restore** | PG update is transactional; live in-memory docs, Redis cache & host FS sync are *not* cross-store atomic | Post-commit doc reload + durable FS reconciliation queue |
+| **Secrets & rate limits** | GitHub access tokens stored in plaintext; no Express rate-limiter middleware mounted | Envelope encryption at rest + Redis sliding-window API limiter |
 
----
-
-## Architecture
-
-![01 — System Overview](./assets/NexusIDE-01-System-Overview.png)
-
-A **two-lane highway** on port `:4000`: raw `ws` carries binary Yjs CRDT frames and PTY byte streams with zero packet-wrapper overhead, while Socket.IO handles workspace presence and file-tree events.
-
----
-
-## Core Engineering Bets
-
-### 1. Lock-Free CRDT Sync Across Pods
-Every edit merges deterministically via Yjs (`WSSharedDoc` with `gc: false` to keep tombstones for timelapse/blame), with state-vector delta handshakes on rejoin and an `origin === 'redis'` guard so Pub/Sub echoes never double-buffer or trigger duplicate SQL saves.
-
-![02 — Real-Time Collaboration](./assets/NexusIDE-02-Real-Time-Collaboration.png)
-
-### 2. Write-Behind Buffering to Batched SQL
-Keystrokes push into Redis Lists via non-blocking pipelines (`< 0.3 ms`). Every second, a worker merges up to 10 dirty files with `Y.mergeUpdates()`, writes a single batched `unnest()` INSERT into PostgreSQL, and trims Redis only *after* SQL commit via Lua `LTRIM`.
-
-![03 — Persistence Pipeline](./assets/NexusIDE-03-Persistence-Pipeline.png)
-
-### 3. Pre-Warmed Docker Pool & Direct Bind-Mount Sync
-Idle `sandbox-dev-env:latest` containers wait in a pre-warmed queue with strict cgroup caps when `enableDockerCgroups=true` (`1 GB RAM`, `0 swap`, `1.5 CPU`, `500 PIDs`, `256 MB /tmp`; off by default when `DEMO_LIGHT=true`), never recycled after exit. Workspace file reads/writes bypass `docker exec` and `tar-stream` via path-safe host `fs.promises` and a ref-counted, diff-gated watcher.
-
-![04 — Sandbox Infrastructure](./assets/NexusIDE-04-Sandbox-Infrastructure.png)
-
-### 4. SHA-256 Merkle DAG Snapshots + S3/MinIO Offloading
-Snapshots hash file contents into globally deduplicated `git_blobs` (SQL hash check skips redundant `HeadObject` calls before offloading payloads to MinIO/S3), store sorted manifests in `git_trees`, restore via one batched `unnest()` PostgreSQL transaction (plus Yjs RAM update, cache invalidation & async host FS sync — *not* cross-store atomic), and reclaim orphans via a CTE-based, 5-minute grace-locked garbage collector.
-
-![06 — Snapshot Storage](./assets/NexusIDE-06-Snapshot-Storage.png)
-
----
-
-## Honest Trade-Offs (v1 → v2)
-
-- **Pub/Sub is fire-and-forget:** Brief pod disconnects drop deltas (client state vectors reconcile on rejoin); v2 moves to Redis Streams with replayable consumer offsets.
-- **~1s burst window on Redis crash:** Post-commit Lua `LTRIM` protects SQL commits, while an adaptive debouncer checkpoints `files.yjs_state` (`flushAllDirtyBuffers()` does not yet acquire the per-file lock); v2 adds Redis Streams `XACK` + AOF.
-- **Shared host kernel in Docker:** When enabled, `CapDrop ALL` and cgroup limits isolate resource abuse, but v1 still runs as root with a parent `/workspaces` mount and default bridge networking (`github_token` is also plaintext); hostile multi-tenancy needs per-workspace mounts, non-root UIDs, encrypted tokens, and Firecracker/gVisor microVMs.
+*(Read the full breakdown in [SECURITY.md](SECURITY.md).)*
 
 ---
 
 ## Run It in 60 Seconds
 
 ```bash
-docker compose up -d          # PostgreSQL 16 + Redis 7
-cp .env.example backend/.env  # Optional; auto-created by npm run dev
-npm run dev                   # Backend (:4000) + Frontend (:5173)
+docker compose up -d          # PostgreSQL 16 + Redis 7 + MinIO
+cp .env.example backend/.env  # Optional; auto-created on startup
+./scripts/dev.sh              # Backend (:4000) + Frontend (:5173/ide)
 ```
 
 Open `http://localhost:5173/ide` in two tabs (normal + incognito) and sign in with `demo` / `test`.
 
 ```bash
-npm run typecheck && npm run test:all   # 271 quick-suite tests across 71 files
+./scripts/interview-preflight.sh  # Checks Docker, PG, Redis, MinIO, ports & seeds demo workspace
+npm run typecheck && npm run test:all   # 271 / 271 unit, integration & frontend tests (71 files)
+npm run test:e2e:smoke                  # 6 / 6 Playwright smoke flows
+./scripts/benchmark-update.sh           # Re-runs all 7 benchmarks & syncs verified snapshot
 ```
 
-<details>
-<summary><strong>Full Benchmark Scorecard & Stack Details</strong></summary>
+---
 
-| Layer | Stack |
+<details>
+<summary><strong>Full Verified Benchmark Scorecard & Stack</strong></summary>
+
+| Layer | Technologies |
 | :--- | :--- |
 | **Frontend** | React 19, TypeScript, Tailwind CSS v4, Monaco Editor, `xterm.js` (WebGL), Vite |
 | **Backend** | Node.js, Express 5, raw `ws`, Socket.IO, Yjs |
-| **Storage & Infra** | PostgreSQL 16 (`BYTEA` + covering B-trees), Redis 7, MinIO/S3, Docker (`dockerode`) |
-| **Testing** | Vitest, `fast-check` fuzzing, Playwright E2E, `tsx` benchmark suite |
+| **Data & Infra** | PostgreSQL 16 (9 tables, 66 cols), Redis 7, MinIO/S3 (`BYTEA` fallback), Docker (`dockerode`) |
+| **Verification** | Vitest (`271` passing), `fast-check` fuzzing, Playwright (`6` smoke / `17` E2E specs), `tsx` benches |
 
-| Subsystem | Metric | Baseline | Measured | Gain | Scope |
+| Subsystem | Metric | Baseline | Measured *(Dec 29, 2026)* | Gain | Scope |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Docker Pool** | Allocation latency (n=25) | 73.84 ms cold | **0.2605 ms** warm | **283.5× faster** | Tier A/B (Docker 29.9.3; fallback 90.41 ms) |
-| **Terminal Buffer** | 1,000 chunks framing | 1,000 frames | **4 frames** | **99.6% drop** | Tier A (WS TCP) |
-| **Redis Buffer** | 500-update burst (n=5) | 14.01 ms seq | **0.225 ms** pipelined | **62.2× faster** | Tier A (Redis 8.8, RTT only) |
-| **Redis → PG** | 50 edits write coalescing | 50 INSERTs | **1 row (7.74 ms)** | **98.0% fewer writes** | Tier A (Live Redis+PG) |
-| **PostgreSQL** | 100-row multi-row INSERT | 0.1028 ms/row | **0.00421 ms/row** | **238K rows/s cap** | Tier B (Direct SQL) |
-| **Merkle CAS** | 100-file DAG / dedup | Full copy | **0.0872 ms / 61.32%** | **11,472 DAGs/s** | Tier B (In-memory / logical bytes) |
-| **CRDT Sync** | 2 / 5 / 10 clients | — | **5.12 / 14.35 / 31.92 ms** | Bit-for-bit | Tier B (Loopback WSSharedDoc) |
-| **Cursor Codec** | 100-user payload (prototype) | 6,798 B JSON | **800 B** (8B packed) | **88.23% smaller** | Tier D (Unused; 7.28% hash collision risk) |
+| **Docker Pool** | Checkout (`n=25`) | `73.84 ms` cold | **`0.2605 ms`** warm | **`283.5×`** | Pop only; fallback `90.41 ms`, shell-ready `19.83 ms` (`n=5`) |
+| **Terminal Buffer** | `1,000` chunk framing | `1,000` frames | **`4` frames** | **`99.6%` drop** | Live WS loopback |
+| **Redis Buffer** | `500`-update burst (`n=5`) | `14.01 ms` seq | **`0.225 ms`** pipelined | **`62.2×`** | Redis RTT only |
+| **Redis → PG** | `50` edits coalescing | `50` INSERTs | **`1` row (`7.74 ms`)** | **`98.0%` fewer** | Live Redis + PG |
+| **PostgreSQL** | `100`-row batch INSERT | `0.1028 ms`/row | **`0.00421 ms`/row** | **`238K` rows/s** | Direct SQL pool |
+| **Merkle CAS** | `100`-file DAG / dedup | Full copy | **`0.0872 ms` / `61.32%`** | **`11,472` DAGs/s** | In-memory hash / logical bytes |
+| **CRDT Sync** | `2 / 5 / 10` clients | N/A | **`5.12 / 14.35 / 31.92 ms`** | Bit-for-bit | Loopback shared doc (`n=3`) |
+| **Cursor Codec** | `100`-user payload | `6,798 B` JSON | **`800 B`** packed | **`88.23%` smaller** | Tier D prototype *(unused; `7.28%` hash collision risk)* |
 
-*Fresh full-suite rerun: **Dec 29, 2026** (`gitSha: 7ca841c`).*
-
-Full methodology & raw JSON: [benchmarks/BENCHMARK_REPORT.md](benchmarks/BENCHMARK_REPORT.md) · [benchmarks/README.md](benchmarks/README.md)
+Full raw JSONs & methodology: [benchmarks/BENCHMARK_REPORT.md](benchmarks/BENCHMARK_REPORT.md) · `gitSha: 7ca841c`
 
 </details>
 
@@ -117,6 +144,6 @@ Full methodology & raw JSON: [benchmarks/BENCHMARK_REPORT.md](benchmarks/BENCHMA
 
 <div align="center">
 
-Built by **Aman Kashyap** · [GitHub](https://github.com/AmanKashyapp07) · [Report an Issue](https://github.com/AmanKashyapp07/NexusIDE/issues)
+**Built by Aman Kashyap** &nbsp;·&nbsp; B.Tech IT, IIIT Allahabad &nbsp;·&nbsp; [GitHub](https://github.com/AmanKashyapp07) &nbsp;·&nbsp; [Contributing](CONTRIBUTING.md)
 
 </div>
