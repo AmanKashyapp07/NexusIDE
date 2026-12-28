@@ -12,7 +12,7 @@ jobs:
     name: Typecheck, Unit & Frontend Build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v4
         with:
@@ -78,7 +78,7 @@ jobs:
       MINIO_SECRET_KEY: nexus_minio_password
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Start MinIO (S3 CAS storage)
         run: |
@@ -141,7 +141,7 @@ jobs:
       JWT_SECRET: ci_e2e_jwt_secret
       DEMO_LIGHT: "true"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v4
         with:
