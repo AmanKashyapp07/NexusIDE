@@ -1,6 +1,10 @@
 name: NexusIDE CI
 
 on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 jobs:
@@ -21,7 +25,7 @@ jobs:
       - name: Install backend & frontend dependencies
         run: |
           npm --prefix backend ci
-          npm --prefix frontend ci
+          npm --prefix frontend ci --legacy-peer-deps
 
       - name: Typecheck backend & frontend
         run: npm run typecheck
@@ -69,18 +73,40 @@ jobs:
       REDIS_PORT: "6379"
       JWT_SECRET: ci_test_jwt_secret
       REQUIRE_INFRA: "true"
+      MINIO_ENDPOINT: http://127.0.0.1:9000
+      MINIO_ACCESS_KEY: nexus_admin
+      MINIO_SECRET_KEY: nexus_minio_password
 
     steps:
       - uses: actions/checkout@v4
+
+      - name: Start MinIO (S3 CAS storage)
+        run: |
+          docker compose up -d minio
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:9000/minio/health/live >/dev/null 2>&1; then
+              echo "MinIO ready"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "MinIO failed to start" >&2
+          exit 1
 
       - uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: npm
-          cache-dependency-path: backend/package-lock.json
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+            testing/package-lock.json
 
-      - name: Install backend dependencies
-        run: npm --prefix backend ci
+      - name: Install backend, frontend & testing dependencies
+        run: |
+          npm --prefix backend ci
+          npm --prefix frontend ci --legacy-peer-deps
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm --prefix testing ci
 
       - name: Apply PostgreSQL schema
         run: |
@@ -93,7 +119,7 @@ jobs:
   e2e-smoke:
     name: Playwright E2E Smoke
     runs-on: ubuntu-latest
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    if: github.event_name == 'workflow_dispatch'
     needs: [typecheck-and-unit, integration]
     services:
       postgres:
@@ -124,7 +150,7 @@ jobs:
       - name: Install dependencies & Playwright Chromium
         run: |
           npm --prefix backend ci
-          npm --prefix frontend ci
+          npm --prefix frontend ci --legacy-peer-deps
           npm --prefix testing ci
           npx --prefix testing playwright install chromium --with-deps
 
