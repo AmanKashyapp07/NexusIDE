@@ -37,7 +37,7 @@
     "pg": "^8.22.0",
     "react": "^19.2.6",
     "react-dom": "^19.2.6",
-    "react-router-dom": "^7.16.0",
+    "react-router-dom": "^7.18.8",
     "socket.io-client": "^4.8.3",
     "supertest": "^7.2.2",
     "typescript": "^6.0.3",
