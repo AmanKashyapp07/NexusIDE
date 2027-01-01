@@ -73,9 +73,9 @@ jobs:
       REDIS_PORT: "6379"
       JWT_SECRET: ci_test_jwt_secret
       REQUIRE_INFRA: "true"
-      MINIO_ENDPOINT: http://127.0.0.1:9000
-      MINIO_ACCESS_KEY: nexus_admin
-      MINIO_SECRET_KEY: nexus_minio_password
+      S3_ENDPOINT: http://127.0.0.1:9000
+      S3_ACCESS_KEY: nexus_admin
+      S3_SECRET_KEY: nexus_minio_password
 
     steps:
       - uses: actions/checkout@v4
@@ -115,6 +115,27 @@ jobs:
 
       - name: Run integration suite
         run: npm run test:integration
+
+      - name: Run Bruno API smoke suite
+        env:
+          DEMO_LIGHT: "true"
+        run: |
+          (cd backend && npm run start) > /tmp/nexus-backend.log 2>&1 &
+          BACKEND_PID=$!
+          trap 'kill "$BACKEND_PID" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4000/api/metrics >/dev/null 2>&1; then
+              echo "Backend ready"
+              break
+            fi
+            sleep 1
+          done
+          if ! curl -fsS http://127.0.0.1:4000/api/metrics >/dev/null 2>&1; then
+            echo "Backend failed to start" >&2
+            cat /tmp/nexus-backend.log >&2 || true
+            exit 1
+          fi
+          npm run test:api
 
   e2e-smoke:
     name: Playwright E2E Smoke

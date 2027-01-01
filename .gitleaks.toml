@@ -1,0 +1,21 @@
+title = "NexusIDE Gitleaks Config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allowlist example templates, test fixtures, and local dev defaults"
+paths = [
+  '''^\.env\.example$''',
+  '''^\.env\.local\.example$''',
+  '''^bruno/''',
+  '''^testing/''',
+  '''^frontend/dist/''',
+  '''package-lock\.json$''',
+]
+regexes = [
+  '''ci_test_jwt_secret''',
+  '''ci_e2e_jwt_secret''',
+  '''local_dev_secret_change_me''',
+  '''nexus_minio_password''',
+]

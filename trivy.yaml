@@ -1,0 +1,14 @@
+severity:
+  - HIGH
+  - CRITICAL
+
+scan:
+  skip-dirs:
+    - node_modules
+    - backend/node_modules
+    - frontend/node_modules
+    - testing/node_modules
+    - frontend/dist
+    - backend/workspace_data
+    - .git
+
