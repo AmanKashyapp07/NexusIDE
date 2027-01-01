@@ -1,0 +1,32 @@
+meta {
+  name: owner adds viewer
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/api/workspace/{{workspaceId}}/collaborators
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ownerToken}}
+}
+
+body:json {
+  {
+    "usernameOrEmail": "bruno_viewer",
+    "role": "viewer"
+  }
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("assigns viewer role", function() {
+    expect(res.getBody().role).to.equal("viewer");
+  });
+}

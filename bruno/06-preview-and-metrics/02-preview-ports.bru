@@ -1,0 +1,27 @@
+meta {
+  name: get preview ports
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/api/workspace/{{workspaceId}}/preview/ports
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ownerToken}}
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("returns ports and activePorts arrays", function() {
+    const body = res.getBody();
+    expect(body.ports).to.be.an("array");
+    expect(body.activePorts).to.be.an("array");
+  });
+}

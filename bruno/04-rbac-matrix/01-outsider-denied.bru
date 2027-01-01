@@ -1,0 +1,19 @@
+meta {
+  name: outsider denied private workspace
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/workspace/{{workspaceId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{outsiderToken}}
+}
+
+assert {
+  res.status: eq 403
+}

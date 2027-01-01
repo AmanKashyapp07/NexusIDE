@@ -1,0 +1,9 @@
+{
+  "version": "1",
+  "name": "NexusIDE API Suite",
+  "type": "collection",
+  "ignore": [
+    "node_modules",
+    ".git"
+  ]
+}

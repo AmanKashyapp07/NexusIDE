@@ -1,0 +1,27 @@
+meta {
+  name: viewer cannot create file
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/api/workspace/{{workspaceId}}/files
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{viewerToken}}
+}
+
+body:json {
+  {
+    "name": "blocked.js",
+    "type": "file",
+    "parent_id": null
+  }
+}
+
+assert {
+  res.status: eq 403
+}

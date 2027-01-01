@@ -8,7 +8,7 @@ Thanks for checking out this repository!
 3. Start the stack: `bash scripts/dev.sh`
 
 ## Running Tests & Checks
-- **NexusIDE:** `npm run typecheck && npm run test:all` *(smoke E2E: `npm run test:e2e:smoke`)*
+- **NexusIDE:** `npm run typecheck && npm run test:all` *(smoke E2E: `npm run test:e2e:smoke`, HTTP API smoke: `npm run test:api` with backend on `:4000`)*
 - **Benchmarks:** `./scripts/benchmark-update.sh`
 
 ## Pull Requests

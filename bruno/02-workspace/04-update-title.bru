@@ -1,0 +1,32 @@
+meta {
+  name: rename workspace
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/api/workspace
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ownerToken}}
+}
+
+body:json {
+  {
+    "id": "{{workspaceId}}",
+    "title": "Bruno Smoke Workspace Updated"
+  }
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("updates workspace title", function() {
+    expect(res.getBody().title).to.equal("Bruno Smoke Workspace Updated");
+  });
+}

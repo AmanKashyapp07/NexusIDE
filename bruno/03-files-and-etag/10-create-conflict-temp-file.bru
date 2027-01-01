@@ -1,0 +1,36 @@
+meta {
+  name: create temp file for conflict and delete
+  type: http
+  seq: 10
+}
+
+post {
+  url: {{baseUrl}}/api/workspace/{{workspaceId}}/files
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ownerToken}}
+}
+
+body:json {
+  {
+    "name": "temp-conflict.js",
+    "type": "file",
+    "parent_id": "{{dirId}}",
+    "language": "javascript"
+  }
+}
+
+assert {
+  res.status: eq 201
+}
+
+tests {
+  test("creates temp file and saves id", function() {
+    const body = res.getBody();
+    expect(body.name).to.equal("temp-conflict.js");
+    bru.setVar("tempFileId", body.id);
+  });
+}

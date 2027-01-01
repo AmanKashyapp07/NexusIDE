@@ -1,0 +1,25 @@
+meta {
+  name: delete temp workspace
+  type: http
+  seq: 1
+}
+
+delete {
+  url: {{baseUrl}}/api/workspace/{{workspaceId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ownerToken}}
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("deletes workspace cleanly", function() {
+    expect(res.getBody().success).to.equal(true);
+  });
+}

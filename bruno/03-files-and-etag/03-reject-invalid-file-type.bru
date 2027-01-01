@@ -1,0 +1,33 @@
+meta {
+  name: reject invalid type folder
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/api/workspace/{{workspaceId}}/files
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ownerToken}}
+}
+
+body:json {
+  {
+    "name": "invalid",
+    "type": "folder",
+    "parent_id": null
+  }
+}
+
+assert {
+  res.status: eq 400
+}
+
+tests {
+  test("enforces file or directory enum", function() {
+    expect(res.getBody()).to.have.property("error");
+  });
+}

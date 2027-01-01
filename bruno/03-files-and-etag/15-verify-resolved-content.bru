@@ -1,0 +1,25 @@
+meta {
+  name: verify resolved content invalidates cache
+  type: http
+  seq: 15
+}
+
+get {
+  url: {{baseUrl}}/api/workspace/{{workspaceId}}/files/{{tempFileId}}/content
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ownerToken}}
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("returns resolved content instead of stale cache", function() {
+    expect(res.getBody().content).to.equal("console.log('resolved');");
+  });
+}

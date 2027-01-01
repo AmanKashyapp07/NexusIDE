@@ -1,0 +1,30 @@
+meta {
+  name: diff snapshot files
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/api/workspace/{{workspaceId}}/snapshots/{{snapshotId}}/files
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ownerToken}}
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("shows snapshot vs live content diff", function() {
+    const files = res.getBody();
+    expect(files).to.be.an("array");
+    const target = files.find((f) => f.path.endsWith("index.js"));
+    expect(target).to.be.an("object");
+    expect(target.snapshot_content).to.equal("console.log('editor-update');");
+    expect(target.live_content).to.equal("console.log('after-snapshot');");
+  });
+}

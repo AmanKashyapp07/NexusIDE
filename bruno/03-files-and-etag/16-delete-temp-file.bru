@@ -1,0 +1,25 @@
+meta {
+  name: delete temp file
+  type: http
+  seq: 16
+}
+
+delete {
+  url: {{baseUrl}}/api/workspace/{{workspaceId}}/files/{{tempFileId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ownerToken}}
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("deletes temp file", function() {
+    expect(res.getBody().success).to.equal(true);
+  });
+}

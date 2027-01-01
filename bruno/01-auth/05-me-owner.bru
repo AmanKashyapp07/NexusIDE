@@ -1,0 +1,26 @@
+meta {
+  name: me with valid token
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{baseUrl}}/api/auth/me
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ownerToken}}
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("returns current owner profile", function() {
+    const body = res.getBody();
+    expect(body.user.username).to.equal("bruno_owner");
+  });
+}

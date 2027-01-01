@@ -1,0 +1,26 @@
+meta {
+  name: editor cannot add collaborator
+  type: http
+  seq: 8
+}
+
+post {
+  url: {{baseUrl}}/api/workspace/{{workspaceId}}/collaborators
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{editorToken}}
+}
+
+body:json {
+  {
+    "usernameOrEmail": "bruno_outsider",
+    "role": "viewer"
+  }
+}
+
+assert {
+  res.status: eq 403
+}

@@ -1,0 +1,27 @@
+meta {
+  name: restore snapshot
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/api/workspace/{{workspaceId}}/snapshots/{{snapshotId}}/restore
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ownerToken}}
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("reports restore success", function() {
+    const body = res.getBody();
+    expect(body.success).to.equal(true);
+    expect(body.restored_files).to.be.at.least(1);
+  });
+}

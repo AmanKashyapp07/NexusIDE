@@ -1,0 +1,28 @@
+meta {
+  name: export workspace zip
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/api/workspace/{{workspaceId}}/export
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ownerToken}}
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("returns zip attachment headers", function() {
+    const contentType = res.getHeader("content-type") || "";
+    const disposition = res.getHeader("content-disposition") || "";
+    expect(contentType).to.include("application/zip");
+    expect(disposition).to.include("attachment");
+  });
+}

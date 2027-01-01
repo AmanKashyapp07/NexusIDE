@@ -1,0 +1,28 @@
+meta {
+  name: list snapshots
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/api/workspace/{{workspaceId}}/snapshots
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ownerToken}}
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("lists created snapshot", function() {
+    const list = res.getBody();
+    expect(list).to.be.an("array");
+    const found = list.find((s) => s.id === bru.getVar("snapshotId"));
+    expect(found).to.be.an("object");
+  });
+}

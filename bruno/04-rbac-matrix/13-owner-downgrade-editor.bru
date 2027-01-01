@@ -1,0 +1,31 @@
+meta {
+  name: owner downgrades editor to viewer
+  type: http
+  seq: 13
+}
+
+put {
+  url: {{baseUrl}}/api/workspace/{{workspaceId}}/collaborators/{{editorId}}
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ownerToken}}
+}
+
+body:json {
+  {
+    "role": "viewer"
+  }
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("downgrades collaborator role to viewer", function() {
+    expect(res.getBody().role).to.equal("viewer");
+  });
+}

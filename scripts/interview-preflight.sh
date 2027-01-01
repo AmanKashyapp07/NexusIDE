@@ -127,6 +127,31 @@ else
   warn "MinIO not reachable on :9000 (snapshots fall back to PG BYTEA). Start with: docker compose up -d minio"
 fi
 
+# 5c. Observability & Error Tracking (optional)
+if command -v curl &>/dev/null && curl -fsS --max-time 2 "http://127.0.0.1:9090/-/ready" >/dev/null 2>&1; then
+  ok "Prometheus reachable (127.0.0.1:9090)"
+else
+  warn "Prometheus not running on :9090 (optional). Start with: docker compose --profile observability up -d"
+fi
+
+if command -v curl &>/dev/null && curl -fsS --max-time 2 "http://127.0.0.1:3001/api/health" >/dev/null 2>&1; then
+  ok "Grafana reachable (127.0.0.1:3001)"
+else
+  warn "Grafana not running on :3001 (optional). Start with: docker compose --profile observability up -d"
+fi
+
+if [ -f "$BACKEND_ENV" ] && grep -qE '^SENTRY_DSN=.+' "$BACKEND_ENV"; then
+  ok "Backend Sentry DSN configured"
+else
+  warn "Backend SENTRY_DSN not set (optional; error tracking disabled)"
+fi
+
+if [ -f "$FRONTEND_ENV" ] && grep -qE '^VITE_SENTRY_DSN=.+' "$FRONTEND_ENV"; then
+  ok "Frontend Sentry DSN configured"
+else
+  warn "Frontend VITE_SENTRY_DSN not set (optional; error tracking disabled)"
+fi
+
 # 6. Ports 4000 & 5173
 for port in 4000 5173; do
   PIDS=$(lsof -ti:"$port" 2>/dev/null || true)
@@ -222,7 +247,6 @@ if [ "$FAILURES" -eq 0 ]; then
   echo "  1. Left Chrome Window:   http://localhost:5173/ide  (demo / test)"
   echo "  2. Right Incognito:      http://localhost:5173/ide  (collab / test) + DevTools Network tab open"
   echo "  3. Browser zoom:         125% · Do Not Disturb ON · Slack/mail closed"
-  echo "  4. Script reference:     INTERVIEW-DEMO.md"
   echo ""
   if [ "$AUTO_START" = true ]; then
     info "Starting NexusIDE servers (backend :4000 + frontend :5173)..."

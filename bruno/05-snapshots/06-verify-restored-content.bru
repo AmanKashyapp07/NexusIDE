@@ -1,0 +1,25 @@
+meta {
+  name: verify restored content
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/api/workspace/{{workspaceId}}/files/{{fileId}}/content
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ownerToken}}
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("reverted file matches snapshot checkpoint", function() {
+    expect(res.getBody().content).to.equal("console.log('editor-update');");
+  });
+}

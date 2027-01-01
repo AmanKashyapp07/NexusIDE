@@ -1,0 +1,25 @@
+meta {
+  name: viewer cannot create snapshot
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/api/workspace/{{workspaceId}}/snapshots
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{viewerToken}}
+}
+
+body:json {
+  {
+    "label": "Blocked Snapshot"
+  }
+}
+
+assert {
+  res.status: eq 403
+}

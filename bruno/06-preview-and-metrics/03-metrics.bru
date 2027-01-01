@@ -1,0 +1,23 @@
+meta {
+  name: prometheus metrics
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/api/metrics
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("returns prometheus text payload", function() {
+    const body = res.getBody();
+    expect(typeof body).to.equal("string");
+    expect(body.length).to.be.greaterThan(0);
+  });
+}

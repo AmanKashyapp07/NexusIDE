@@ -1,0 +1,25 @@
+meta {
+  name: downgraded editor cannot update file
+  type: http
+  seq: 14
+}
+
+put {
+  url: {{baseUrl}}/api/workspace/{{workspaceId}}/files/{{fileId}}
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{editorToken}}
+}
+
+body:json {
+  {
+    "content": "console.log('should-be-blocked');"
+  }
+}
+
+assert {
+  res.status: eq 403
+}

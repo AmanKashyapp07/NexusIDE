@@ -1,0 +1,19 @@
+meta {
+  name: deleted file returns 404
+  type: http
+  seq: 17
+}
+
+get {
+  url: {{baseUrl}}/api/workspace/{{workspaceId}}/files/{{tempFileId}}/content
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ownerToken}}
+}
+
+assert {
+  res.status: eq 404
+}

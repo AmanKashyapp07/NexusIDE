@@ -1,0 +1,25 @@
+meta {
+  name: get file content
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{baseUrl}}/api/workspace/{{workspaceId}}/files/{{fileId}}/content
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ownerToken}}
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("reads saved content", function() {
+    expect(res.getBody().content).to.equal("console.log('v1');");
+  });
+}

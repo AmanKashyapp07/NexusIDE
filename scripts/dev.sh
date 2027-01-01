@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
 #  NexusIDE — Local Development Startup Script
-#  Usage:  bash scripts/dev.sh [--skip-deps] [--skip-db] [--help]
+#  Usage:  bash scripts/dev.sh [--skip-deps] [--skip-db] [--observability] [--help]
 #
 #  Starts all required services for local development & demonstration:
 #    1. Preflight checks    (Node.js, npm, Docker, PostgreSQL, Redis)
@@ -33,18 +33,21 @@ die()   { echo -e "${RED}[nexus] ✗ $*${RESET}" >&2; exit 1; }
 # ── Command Line Flags ────────────────────────────────────────────────────────
 SKIP_DEPS=false
 SKIP_DB=false
+START_OBSERVABILITY=false
 
 for arg in "$@"; do
   case "$arg" in
-    --skip-deps) SKIP_DEPS=true ;;
-    --skip-db)   SKIP_DB=true   ;;
+    --skip-deps)     SKIP_DEPS=true ;;
+    --skip-db)       SKIP_DB=true   ;;
+    --observability) START_OBSERVABILITY=true ;;
     --help|-h)
       echo "Usage: bash scripts/dev.sh [OPTIONS]"
       echo ""
       echo "Options:"
-      echo "  --skip-deps   Skip dependency installation (fast startup when node_modules exist)"
-      echo "  --skip-db     Skip database schema initialisation"
-      echo "  --help, -h    Display this help message and exit"
+      echo "  --skip-deps      Skip dependency installation (fast startup when node_modules exist)"
+      echo "  --skip-db        Skip database schema initialisation"
+      echo "  --observability  Start Prometheus (:9090) and Grafana (:3001) via Docker Compose"
+      echo "  --help, -h       Display this help message and exit"
       exit 0
       ;;
     *)
@@ -204,7 +207,7 @@ if [ "$SKIP_DEPS" = false ]; then
   ok "Backend dependencies verified"
 
   info "Installing frontend dependencies…"
-  (cd "$FRONTEND_DIR" && npm install --prefer-offline --loglevel warn)
+  (cd "$FRONTEND_DIR" && npm install --legacy-peer-deps --prefer-offline --loglevel warn)
   ok "Frontend dependencies verified"
   echo ""
 else
@@ -284,6 +287,17 @@ trap cleanup SIGINT SIGTERM EXIT
 export DEMO_MODE=true
 export NODE_ENV=development
 
+# ── Optional Observability Stack (Prometheus + Grafana) ──
+if [ "$START_OBSERVABILITY" = true ]; then
+  if [ "$DOCKER_AVAILABLE" = true ]; then
+    info "Starting Prometheus & Grafana (docker compose --profile observability)…"
+    (cd "$SCRIPT_DIR" && docker compose --profile observability up -d)
+    ok "Observability stack started (Prometheus :9090, Grafana :3001)"
+  else
+    warn "Skipping --observability (Docker daemon is not running)."
+  fi
+fi
+
 # ── Start Backend ──
 (
   cd "$BACKEND_DIR"
@@ -311,7 +325,11 @@ echo -e "${BOLD}${GREEN}║                                                     
 echo -e "${BOLD}${GREEN}║  Primary IDE Session:    http://localhost:5173/ide                   ║${RESET}"
 echo -e "${BOLD}${GREEN}║  Collaborator Session:   Open Incognito Window to same URL           ║${RESET}"
 echo -e "${BOLD}${GREEN}║  Credentials (1-Click):  Username: demo  ·  Password: test           ║${RESET}"
-echo -e "${BOLD}${GREEN}║  Backend API Health:     http://localhost:4000/api/auth/me           ║${RESET}"
+echo -e "${BOLD}${GREEN}║  Backend API Health:     http://localhost:4000/api/metrics           ║${RESET}"
+if [ "$START_OBSERVABILITY" = true ] && [ "$DOCKER_AVAILABLE" = true ]; then
+  echo -e "${BOLD}${GREEN}║  Prometheus:             http://localhost:9090                       ║${RESET}"
+  echo -e "${BOLD}${GREEN}║  Grafana (admin/admin):  http://localhost:3001                       ║${RESET}"
+fi
 echo -e "${BOLD}${GREEN}║                                                                      ║${RESET}"
 echo -e "${BOLD}${GREEN}║  Press Ctrl+C to terminate all processes cleanly.                    ║${RESET}"
 echo -e "${BOLD}${GREEN}╚══════════════════════════════════════════════════════════════════════╝${RESET}"

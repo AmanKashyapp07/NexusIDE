@@ -1,0 +1,31 @@
+meta {
+  name: resolve file conflict
+  type: http
+  seq: 14
+}
+
+post {
+  url: {{baseUrl}}/api/workspace/{{workspaceId}}/files/{{tempFileId}}/conflicts/resolve
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ownerToken}}
+}
+
+body:json {
+  {
+    "resolvedContent": "console.log('resolved');"
+  }
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("resolves conflict cleanly", function() {
+    expect(res.getBody().success).to.equal(true);
+  });
+}

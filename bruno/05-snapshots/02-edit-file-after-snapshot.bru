@@ -1,0 +1,25 @@
+meta {
+  name: edit file after snapshot
+  type: http
+  seq: 2
+}
+
+put {
+  url: {{baseUrl}}/api/workspace/{{workspaceId}}/files/{{fileId}}
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ownerToken}}
+}
+
+body:json {
+  {
+    "content": "console.log('after-snapshot');"
+  }
+}
+
+assert {
+  res.status: eq 200
+}

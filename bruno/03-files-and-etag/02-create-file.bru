@@ -1,0 +1,37 @@
+meta {
+  name: create file
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/api/workspace/{{workspaceId}}/files
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ownerToken}}
+}
+
+body:json {
+  {
+    "name": "index.js",
+    "type": "file",
+    "parent_id": "{{dirId}}",
+    "language": "javascript"
+  }
+}
+
+assert {
+  res.status: eq 201
+}
+
+tests {
+  test("creates file and saves id", function() {
+    const body = res.getBody();
+    expect(body.name).to.equal("index.js");
+    expect(body.type).to.equal("file");
+    bru.setVar("fileId", body.id);
+  });
+}

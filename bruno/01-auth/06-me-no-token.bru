@@ -1,0 +1,21 @@
+meta {
+  name: me without token returns 401
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/api/auth/me
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 401
+}
+
+tests {
+  test("returns error message", function() {
+    expect(res.getBody()).to.have.property("error");
+  });
+}

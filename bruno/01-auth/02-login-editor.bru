@@ -1,0 +1,32 @@
+meta {
+  name: login editor
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/api/auth/test-login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "username": "bruno_editor",
+    "password": "test-password"
+  }
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("returns token and editor user", function() {
+    const body = res.getBody();
+    expect(body).to.have.property("token");
+    expect(body.user.username).to.equal("bruno_editor");
+    bru.setVar("editorToken", body.token);
+    bru.setVar("editorId", body.user.id);
+  });
+}

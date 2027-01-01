@@ -1,0 +1,31 @@
+meta {
+  name: write conflict markers to temp file
+  type: http
+  seq: 11
+}
+
+put {
+  url: {{baseUrl}}/api/workspace/{{workspaceId}}/files/{{tempFileId}}
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ownerToken}}
+}
+
+body:json {
+  {
+    "content": "<<<<<<< ours\nconsole.log('a');\n=======\nconsole.log('b');\n>>>>>>> theirs"
+  }
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("saves conflict markers", function() {
+    expect(res.getBody().success).to.equal(true);
+  });
+}

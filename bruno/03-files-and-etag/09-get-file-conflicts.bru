@@ -1,0 +1,27 @@
+meta {
+  name: get clean file conflicts
+  type: http
+  seq: 9
+}
+
+get {
+  url: {{baseUrl}}/api/workspace/{{workspaceId}}/files/{{fileId}}/conflicts
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ownerToken}}
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("reports no conflicts on clean file", function() {
+    const body = res.getBody();
+    expect(body.hasConflicts).to.equal(false);
+    expect(body.conflicts).to.be.an("array");
+  });
+}

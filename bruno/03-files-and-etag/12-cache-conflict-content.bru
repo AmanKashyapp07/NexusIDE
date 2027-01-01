@@ -1,0 +1,25 @@
+meta {
+  name: read temp file content to populate cache
+  type: http
+  seq: 12
+}
+
+get {
+  url: {{baseUrl}}/api/workspace/{{workspaceId}}/files/{{tempFileId}}/content
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ownerToken}}
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("returns conflict markers before resolution", function() {
+    expect(res.getBody().content).to.include("<<<<<<< ours");
+  });
+}

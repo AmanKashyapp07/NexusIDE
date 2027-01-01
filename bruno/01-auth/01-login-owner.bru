@@ -1,0 +1,32 @@
+meta {
+  name: login owner
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/api/auth/test-login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "username": "bruno_owner",
+    "password": "test-password"
+  }
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("returns token and owner user", function() {
+    const body = res.getBody();
+    expect(body).to.have.property("token");
+    expect(body.user.username).to.equal("bruno_owner");
+    bru.setVar("ownerToken", body.token);
+    bru.setVar("ownerId", body.user.id);
+  });
+}

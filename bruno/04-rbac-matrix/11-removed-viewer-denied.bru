@@ -1,0 +1,19 @@
+meta {
+  name: removed viewer denied files
+  type: http
+  seq: 11
+}
+
+get {
+  url: {{baseUrl}}/api/workspace/{{workspaceId}}/files
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{viewerToken}}
+}
+
+assert {
+  res.status: eq 403
+}

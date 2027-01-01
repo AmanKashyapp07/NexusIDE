@@ -1,0 +1,27 @@
+meta {
+  name: get workspace as owner
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/api/workspace/{{workspaceId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ownerToken}}
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("owner receives admin userRole", function() {
+    const body = res.getBody();
+    expect(body.id).to.equal(bru.getVar("workspaceId"));
+    expect(body.userRole).to.equal("admin");
+  });
+}

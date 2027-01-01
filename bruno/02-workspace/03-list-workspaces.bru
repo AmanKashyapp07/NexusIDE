@@ -1,0 +1,28 @@
+meta {
+  name: list workspaces
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/api/workspace
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ownerToken}}
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("includes created workspace", function() {
+    const list = res.getBody();
+    expect(list).to.be.an("array");
+    const found = list.find((w) => w.id === bru.getVar("workspaceId"));
+    expect(found).to.be.an("object");
+  });
+}

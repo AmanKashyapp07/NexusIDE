@@ -1,0 +1,23 @@
+meta {
+  name: list files with etag returns 304
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{baseUrl}}/api/workspace/{{workspaceId}}/files
+  body: none
+  auth: bearer
+}
+
+headers {
+  If-None-Match: {{filesEtag}}
+}
+
+auth:bearer {
+  token: {{ownerToken}}
+}
+
+assert {
+  res.status: eq 304
+}

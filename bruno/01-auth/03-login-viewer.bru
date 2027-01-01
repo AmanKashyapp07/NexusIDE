@@ -1,0 +1,32 @@
+meta {
+  name: login viewer
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/api/auth/test-login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "username": "bruno_viewer",
+    "password": "test-password"
+  }
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("returns token and viewer user", function() {
+    const body = res.getBody();
+    expect(body).to.have.property("token");
+    expect(body.user.username).to.equal("bruno_viewer");
+    bru.setVar("viewerToken", body.token);
+    bru.setVar("viewerId", body.user.id);
+  });
+}

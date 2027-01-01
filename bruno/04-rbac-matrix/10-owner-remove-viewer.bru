@@ -1,0 +1,19 @@
+meta {
+  name: owner removes viewer
+  type: http
+  seq: 10
+}
+
+delete {
+  url: {{baseUrl}}/api/workspace/{{workspaceId}}/collaborators/{{viewerId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ownerToken}}
+}
+
+assert {
+  res.status: eq 200
+}

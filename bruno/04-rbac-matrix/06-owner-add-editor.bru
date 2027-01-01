@@ -1,0 +1,32 @@
+meta {
+  name: owner adds editor
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/api/workspace/{{workspaceId}}/collaborators
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ownerToken}}
+}
+
+body:json {
+  {
+    "usernameOrEmail": "bruno_editor",
+    "role": "editor"
+  }
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("assigns editor role", function() {
+    expect(res.getBody().role).to.equal("editor");
+  });
+}

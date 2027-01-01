@@ -1,0 +1,36 @@
+meta {
+  name: create directory
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/api/workspace/{{workspaceId}}/files
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ownerToken}}
+}
+
+body:json {
+  {
+    "name": "src",
+    "type": "directory",
+    "parent_id": null
+  }
+}
+
+assert {
+  res.status: eq 201
+}
+
+tests {
+  test("creates directory and saves id", function() {
+    const body = res.getBody();
+    expect(body.name).to.equal("src");
+    expect(body.type).to.equal("directory");
+    bru.setVar("dirId", body.id);
+  });
+}

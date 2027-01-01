@@ -1,0 +1,27 @@
+meta {
+  name: detect file conflicts
+  type: http
+  seq: 13
+}
+
+get {
+  url: {{baseUrl}}/api/workspace/{{workspaceId}}/files/{{tempFileId}}/conflicts
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ownerToken}}
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("detects conflict markers", function() {
+    const body = res.getBody();
+    expect(body.hasConflicts).to.equal(true);
+    expect(body.conflicts.length).to.be.at.least(1);
+  });
+}

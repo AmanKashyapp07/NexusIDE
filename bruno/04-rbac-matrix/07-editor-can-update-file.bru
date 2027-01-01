@@ -1,0 +1,25 @@
+meta {
+  name: editor can update file
+  type: http
+  seq: 7
+}
+
+put {
+  url: {{baseUrl}}/api/workspace/{{workspaceId}}/files/{{fileId}}
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{editorToken}}
+}
+
+body:json {
+  {
+    "content": "console.log('editor-update');"
+  }
+}
+
+assert {
+  res.status: eq 200
+}
