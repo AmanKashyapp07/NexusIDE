@@ -1,0 +1,95 @@
+{
+  "annotations": { "list": [] },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "links": [],
+  "panels": [
+    {
+      "id": 1,
+      "title": "Active WebSockets",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "" },
+      "targets": [{ "expr": "nexus_active_websockets", "refId": "A" }]
+    },
+    {
+      "id": 2,
+      "title": "CRDT Buffer Depth",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "" },
+      "targets": [{ "expr": "nexus_crdt_buffer_depth", "refId": "A" }]
+    },
+    {
+      "id": 3,
+      "title": "Event Loop Lag p99 (ms)",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "" },
+      "targets": [{ "expr": "nexus_event_loop_lag_p99_milliseconds", "refId": "A" }]
+    },
+    {
+      "id": 4,
+      "title": "Backend Up",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "" },
+      "targets": [{ "expr": "up{job=\"nexus-ide-backend\"}", "refId": "A" }]
+    },
+    {
+      "id": 5,
+      "title": "Event Loop Delay (p50 / p99 ms)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+      "datasource": { "type": "prometheus", "uid": "" },
+      "targets": [
+        { "expr": "nexus_event_loop_lag_p50_milliseconds", "legendFormat": "p50", "refId": "A" },
+        { "expr": "nexus_event_loop_lag_p99_milliseconds", "legendFormat": "p99", "refId": "B" }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Memory Usage (bytes)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+      "datasource": { "type": "prometheus", "uid": "" },
+      "fieldConfig": { "defaults": { "unit": "bytes" }, "overrides": [] },
+      "targets": [
+        { "expr": "process_resident_memory_bytes", "legendFormat": "RSS", "refId": "A" },
+        { "expr": "nodejs_heap_size_total_bytes", "legendFormat": "Heap Total", "refId": "B" },
+        { "expr": "nodejs_heap_size_used_bytes", "legendFormat": "Heap Used", "refId": "C" }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Throughput (CRDT Updates & DB Queries / sec)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 12 },
+      "datasource": { "type": "prometheus", "uid": "" },
+      "targets": [
+        { "expr": "rate(nexus_crdt_updates_processed_total[1m])", "legendFormat": "CRDT updates/s", "refId": "A" },
+        { "expr": "rate(nexus_db_queries_executed_total[1m])", "legendFormat": "DB queries/s", "refId": "B" }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "CPU Time Rate (cores)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 12 },
+      "datasource": { "type": "prometheus", "uid": "" },
+      "targets": [
+        { "expr": "rate(process_cpu_seconds_total[1m])", "legendFormat": "CPU", "refId": "A" }
+      ]
+    }
+  ],
+  "refresh": "15s",
+  "schemaVersion": 39,
+  "tags": ["nexus-ide", "observability"],
+  "templating": { "list": [] },
+  "time": { "from": "now-1h", "to": "now" },
+  "timezone": "browser",
+  "title": "NexusIDE Runtime Overview",
+  "uid": "nexus-ide-overview",
+  "version": 1
+}

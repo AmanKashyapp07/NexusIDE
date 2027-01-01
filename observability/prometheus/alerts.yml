@@ -1,0 +1,29 @@
+groups:
+  - name: nexus-ide
+    rules:
+      - alert: NexusBackendDown
+        expr: up{job="nexus-ide-backend"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "NexusIDE backend is unreachable"
+          description: "Prometheus cannot scrape /api/metrics on host.docker.internal:4000 for 1 minute."
+
+      - alert: NexusHighEventLoopLag
+        expr: nexus_event_loop_lag_p99_milliseconds > 100
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High Node.js event loop lag (p99 > 100ms)"
+          description: "Current p99 event loop delay is {{ $value }}ms."
+
+      - alert: NexusCrdtBufferBacklog
+        expr: nexus_crdt_buffer_depth > 1000
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "CRDT write-behind buffer backlog is growing"
+          description: "Current buffered CRDT updates: {{ $value }}."

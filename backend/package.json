@@ -23,6 +23,7 @@
   "description": "",
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1195.0",
+    "@sentry/node": "^11.30.0",
     "archiver": "^8.0.0",
     "axios": "^1.18.1",
     "bcrypt": "^6.0.0",

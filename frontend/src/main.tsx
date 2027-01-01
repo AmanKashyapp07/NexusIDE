@@ -1,5 +1,6 @@
 import './disable-logs';
 import { createRoot } from 'react-dom/client';
+import { initSentry, Sentry } from './config/sentry';
 import { loader } from '@monaco-editor/react';
 import * as monaco from 'monaco-editor';
 // Monaco language-service workers. Vite's `?worker` suffix compiles each of
@@ -38,11 +39,26 @@ import App from './App.tsx';
   },
 };
 
+// Initialize Sentry only when VITE_SENTRY_DSN is configured.
+initSentry();
+
 // Use the locally-bundled Monaco workers instead of loading from jsDelivr CDN.
 // Without this, @monaco-editor/react defaults to fetching workers from a CDN,
 // which fails when offline or when CDN requests are blocked/throttled.
 loader.config({ monaco });
 
 createRoot(document.getElementById('root')!).render(
-  <App />
+  <Sentry.ErrorBoundary
+    fallback={
+      <div style={{ padding: '2rem', fontFamily: 'sans-serif' }}>
+        <h2>Something went wrong.</h2>
+        <p>Please reload the page to continue.</p>
+        <button type="button" onClick={() => window.location.reload()}>
+          Reload
+        </button>
+      </div>
+    }
+  >
+    <App />
+  </Sentry.ErrorBoundary>
 );

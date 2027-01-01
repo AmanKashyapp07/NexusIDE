@@ -8,6 +8,8 @@
 import './disable-logs.js';
 import dotenv from 'dotenv';
 dotenv.config();
+import { initSentry } from './config/sentry.js';
+initSentry();
 
 import express from 'express';
 import http from 'http';
