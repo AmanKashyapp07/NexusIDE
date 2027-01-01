@@ -115,7 +115,7 @@ export default function DashboardPage() {
                 />
               ) : (
                 <div className="flex h-8 w-8 items-center justify-center rounded-full bg-purple-500/20 border border-purple-500/40 text-purple-300 font-bold text-xs">
-                  {user?.username.charAt(0).toUpperCase()}
+                  {user?.username?.charAt(0)?.toUpperCase() || '?'}
                 </div>
               )}
               <span className="text-sm font-bold text-white hidden sm:inline">

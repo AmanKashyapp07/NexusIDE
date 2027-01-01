@@ -4,6 +4,7 @@ import { getNexusToken } from '../lib/tokenStorage';
 import { useToast } from '../components/Toast/Toast';
 import {
   fetchWorkspaces as apiFetchWorkspaces,
+  fetchWorkspace as apiFetchWorkspace,
   createWorkspace as apiCreateWorkspace,
   deleteWorkspace as apiDeleteWorkspace,
   renameWorkspace as apiRenameWorkspace,
@@ -24,7 +25,7 @@ interface UseWorkspacesReturn {
   setEditingTitle: (title: string) => void;
   fetchWorkspaces: () => Promise<void>;
   handleCreate: (title: string) => Promise<void>;
-  handleJoin: (id: string) => void;
+  handleJoin: (id: string) => Promise<void>;
   handleDelete: (ws: Workspace, userId: string) => void;
   confirmDelete: () => Promise<void>;
   handleEditStart: (ws: Workspace, userId: string) => void;
@@ -50,7 +51,7 @@ export function useWorkspaces(): UseWorkspacesReturn {
     try {
       const token = getNexusToken();
       const data = await apiFetchWorkspaces(token);
-      setWorkspaces(data);
+      setWorkspaces(Array.isArray(data) ? data : []);
     } catch (err) {
       console.error(err);
     }
@@ -70,10 +71,22 @@ export function useWorkspaces(): UseWorkspacesReturn {
     }
   }, [navigate, addToast]);
 
-  const handleJoin = useCallback((id: string) => {
-    if (!id.trim()) return;
-    navigate(`/${id.trim()}`);
-  }, [navigate]);
+  const handleJoin = useCallback(async (id: string) => {
+    const trimmed = id.trim();
+    if (!trimmed) return;
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!uuidRegex.test(trimmed)) {
+      addToast('Enter a valid workspace UUID', 'error');
+      return;
+    }
+    try {
+      const token = getNexusToken();
+      await apiFetchWorkspace(token, trimmed);
+      navigate(`/${trimmed}`);
+    } catch {
+      addToast('Workspace not found or access denied', 'error');
+    }
+  }, [navigate, addToast]);
 
   const handleDelete = useCallback((ws: Workspace, userId: string) => {
     if (userId !== ws.owner_id) {

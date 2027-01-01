@@ -34,8 +34,8 @@ interface CollaboratorPresence {
 
 interface EditorHandle { setValue(value: string): void; }
 
-const getFileColor = (name: string) => {
-  const lower = name.toLowerCase();
+const getFileColor = (name?: string | null) => {
+  const lower = (name || '').toLowerCase();
   if (lower.endsWith('.ts') || lower.endsWith('.tsx')) return 'text-blue-400';
   if (lower.endsWith('.js') || lower.endsWith('.jsx')) return 'text-yellow-400';
   if (lower.endsWith('.py')) return 'text-sky-400';

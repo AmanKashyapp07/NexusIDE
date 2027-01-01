@@ -102,13 +102,20 @@ export default function TerminalPanel({ workspaceId, userRole, isVisible, onCwdC
     terminal.open(terminalRef.current);
     fitAddon.fit();
 
+    let webglAddon: WebglAddon | null = null;
     try {
-      const webglAddon = new WebglAddon();
+      webglAddon = new WebglAddon();
       webglAddon.onContextLoss(() => {
-        webglAddon.dispose();
+        try {
+          webglAddon?.dispose();
+        } catch {
+          // Ignore double-dispose during teardown
+        }
+        webglAddon = null;
       });
       terminal.loadAddon(webglAddon);
     } catch {
+      webglAddon = null;
       // Fallback cleanly to standard DOM/Canvas rendering
     }
 
@@ -232,6 +239,10 @@ export default function TerminalPanel({ workspaceId, userRole, isVisible, onCwdC
     return () => {
       disposable.dispose();
       clearTimeout(initFitTimeout);
+      if (animationFrameIdRef.current !== null && typeof cancelAnimationFrame !== 'undefined') {
+        cancelAnimationFrame(animationFrameIdRef.current);
+        animationFrameIdRef.current = null;
+      }
       window.removeEventListener('resize', handleWindowResize);
       
       // Detach listeners to prevent state updates and toasts during unmount/cleanup
@@ -243,8 +254,21 @@ export default function TerminalPanel({ workspaceId, userRole, isVisible, onCwdC
       if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
         ws.close();
       }
-      
-      terminal.dispose();
+
+      // Dispose WebGL addon before terminal to prevent xterm linkifier/onShowLinkUnderline errors on unmount
+      if (webglAddon) {
+        try {
+          webglAddon.dispose();
+        } catch {
+          // Ignore already-disposed WebGL context errors
+        }
+        webglAddon = null;
+      }
+      try {
+        terminal.dispose();
+      } catch {
+        // Ignore xterm teardown race errors on rapid route changes
+      }
       xtermRef.current = null;
       fitAddonRef.current = null;
       wsRef.current = null;

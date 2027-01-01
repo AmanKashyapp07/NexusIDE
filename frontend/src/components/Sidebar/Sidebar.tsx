@@ -33,8 +33,8 @@ interface CreateState {
   parentId: string | null;
 }
 
-const getFileColor = (name: string) => {
-  const lower = name.toLowerCase();
+const getFileColor = (name?: string | null) => {
+  const lower = (name || '').toLowerCase();
   if (lower.endsWith('.ts') || lower.endsWith('.tsx')) return 'text-[#3178c6]';
   if (lower.endsWith('.js') || lower.endsWith('.jsx')) return 'text-[#f7df1e]';
   if (lower.endsWith('.py')) return 'text-[#3572A5]';
@@ -101,7 +101,7 @@ export default function Sidebar({ files, activeFileId, onFileSelect, onFileCreat
 
     let lang: string | null = null;
     if (createState.type === 'file') {
-      const nameLower = newFileName.toLowerCase();
+      const nameLower = (newFileName || '').toLowerCase();
       if (nameLower.endsWith('.py')) lang = 'python';
       else if (nameLower.endsWith('.cpp') || nameLower.endsWith('.cc') || nameLower.endsWith('.cxx')) lang = 'cpp';
       else if (nameLower.endsWith('.c') || nameLower.endsWith('.h')) lang = 'c';

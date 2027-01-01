@@ -18,6 +18,7 @@ import { handleTerminalConnection } from '../terminal/terminalHandler.js';
 import { releaseWorkspaceContainer } from '../sandbox/workspaceContainer.js';
 import { getDocsMap } from '../docsRegistry.js';
 import { log } from './logger.service.js';
+import { metricsService } from './metrics.service.js';
 import { WSSharedDoc, getOrCreateDoc } from './yjsSyncEngine.service.js';
 
 interface DecodedUser {
@@ -76,6 +77,15 @@ export function setupWebSocketServer(server: http.Server): WebSocketServer {
    wss.on('connection', async (ws: WebSocket & { isAlive?: boolean }, req: http.IncomingMessage) => {
       ws.isAlive = true;
       ws.on('pong', () => { ws.isAlive = true; });
+      let counted = false;
+      metricsService.incActiveWebSockets();
+      counted = true;
+      ws.once('close', () => {
+         if (counted) {
+            counted = false;
+            metricsService.decActiveWebSockets();
+         }
+      });
       try {
          const url = new URL(req.url || '', `http://${req.headers.host || 'localhost'}`);
          

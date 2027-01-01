@@ -1,4 +1,4 @@
-import { Users, Clock, Edit2, Trash2, Check, X, ArrowUpRight } from 'lucide-react';
+import { Users, Clock, Edit2, Trash2, Check, X } from 'lucide-react';
 import type { Workspace } from '../../hooks/useWorkspaces';
 
 interface WorkspaceCardProps {
@@ -74,19 +74,26 @@ export default function WorkspaceCard({
           <>
             <h3 className={styles.title}>{ws.title}</h3>
 
-            {/* Action buttons — visible on hover */}
-            <div className="absolute right-4 top-4 z-10 flex opacity-0 transition-opacity duration-200 group-hover:opacity-100">
-              <button onClick={(e) => onEditStart(e, ws)} className={styles.actionBtn} title="Edit Title">
+            {/* Action buttons — always accessible without overlapping arrow */}
+            <div className="absolute right-4 top-4 z-10 flex items-center gap-0.5 opacity-60 transition-opacity duration-200 group-hover:opacity-100">
+              <button
+                type="button"
+                onClick={(e) => onEditStart(e, ws)}
+                className={styles.actionBtn}
+                title="Edit Title"
+                aria-label="Edit Title"
+              >
                 <Edit2 size={15} />
               </button>
-              <button onClick={(e) => onDelete(e, ws)} className={styles.deleteBtn} title="Delete Workspace">
+              <button
+                type="button"
+                onClick={(e) => onDelete(e, ws)}
+                className={styles.deleteBtn}
+                title="Delete Workspace"
+                aria-label="Delete Workspace"
+              >
                 <Trash2 size={15} />
               </button>
-            </div>
-
-            {/* Hover arrow indicator */}
-            <div className="absolute right-5 top-5 text-zinc-600 opacity-0 transition-all duration-300 group-hover:opacity-100 group-hover:translate-x-1 group-hover:-translate-y-1">
-              <ArrowUpRight size={18} />
             </div>
           </>
         )}

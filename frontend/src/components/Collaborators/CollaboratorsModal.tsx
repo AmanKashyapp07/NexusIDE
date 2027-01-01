@@ -67,6 +67,7 @@ export default function CollaboratorsModal({ workspaceId, userRole, isOpen, onCl
   const [newCollabRole, setNewCollabRole] = useState<CollaboratorRole>('viewer');
   const [isAdding, setIsAdding] = useState(false);
   const [processingId, setProcessingId] = useState<string | null>(null);
+  const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const loadCollaborators = useCallback(async () => {
@@ -129,8 +130,7 @@ export default function CollaboratorsModal({ workspaceId, userRole, isOpen, onCl
   };
 
   const handleRemoveCollaborator = async (userId: string) => {
-    if (!confirm('Are you sure you want to remove this collaborator?')) return;
-    
+    setConfirmRemoveId(null);
     setProcessingId(userId);
     setError(null);
     try {
@@ -296,14 +296,36 @@ export default function CollaboratorsModal({ workspaceId, userRole, isOpen, onCl
                       )}
 
                       {userRole === 'admin' && (
-                        <button 
-                          onClick={() => handleRemoveCollaborator(c.id)}
-                          disabled={processingId !== null}
-                          className={styles.deleteBtn}
-                          title="Remove Member"
-                        >
-                          <Trash2 size={13} />
-                        </button>
+                        confirmRemoveId === c.id ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveCollaborator(c.id)}
+                              disabled={processingId !== null}
+                              className="rounded-[3px] bg-red-600 px-2 py-1 text-[11px] font-medium text-white hover:bg-red-500 disabled:opacity-50 cursor-pointer"
+                            >
+                              Remove
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmRemoveId(null)}
+                              className="rounded-[3px] border border-zinc-700 px-2 py-1 text-[11px] text-zinc-300 hover:bg-zinc-800 cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button 
+                            type="button"
+                            onClick={() => setConfirmRemoveId(c.id)}
+                            disabled={processingId !== null}
+                            className="flex h-6 w-6 items-center justify-center text-zinc-400 hover:text-red-400 hover:bg-[#3c3c3c] rounded-[3px] transition-colors disabled:opacity-50 cursor-pointer"
+                            title="Remove Member"
+                            aria-label="Remove Member"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        )
                       )}
                     </div>
                   </div>
