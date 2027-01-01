@@ -138,6 +138,7 @@ export class SnapshotRepository {
          // 3. Bulk Insert Blobs — offload only missing hashes to S3/MinIO (1 SQL check avoids N HeadObject calls)
          if (blobsToInsert.length > 0) {
             const s3Enabled = objectStorage.isEnabled();
+            let storedInS3 = s3Enabled;
             if (s3Enabled) {
                const existingRes = await runner.query<{ hash: string }>(
                   `SELECT hash FROM git_blobs WHERE hash = ANY($1::text[])`,
@@ -146,7 +147,12 @@ export class SnapshotRepository {
                const existingHashes = new Set(existingRes.rows.map(r => r.hash.trim()));
                const newBlobs = blobsToInsert.filter(b => !existingHashes.has(b.hash));
                if (newBlobs.length > 0) {
-                  await objectStorage.putBlobs(newBlobs);
+                  try {
+                     await objectStorage.putBlobs(newBlobs);
+                  } catch (err: unknown) {
+                     storedInS3 = false;
+                     logWarn('[SnapshotRepo]', 'S3/MinIO unavailable, falling back to inline PostgreSQL BYTEA:', err instanceof Error ? err.message : String(err));
+                  }
                }
             }
             await runner.query(
@@ -155,7 +161,7 @@ export class SnapshotRepository {
                 ON CONFLICT (hash) DO NOTHING`,
                [
                   blobsToInsert.map(b => b.hash),
-                  blobsToInsert.map(b => (s3Enabled ? Buffer.alloc(0) : Buffer.from(b.content))),
+                  blobsToInsert.map(b => (storedInS3 ? Buffer.alloc(0) : Buffer.from(b.content))),
                   blobsToInsert.map(b => b.sizeBytes),
                ]
             );

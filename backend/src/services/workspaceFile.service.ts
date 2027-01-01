@@ -256,6 +256,18 @@ export async function getFileHistory(
    }
 }
 
+async function invalidateFileCache(fileId: string): Promise<void> {
+   try {
+      const { fileContentCache, yjsStateCache } = await import('../utils/redisCache.js');
+      await Promise.all([
+         fileContentCache.delete(fileId).catch(logCatch('[WorkspaceFile] File content cache delete skipped:')),
+         yjsStateCache.delete(`${fileId}:history`).catch(logCatch('[WorkspaceFile] Cache delete skipped:'))
+      ]);
+   } catch (err: unknown) {
+      logDebug('[WorkspaceFile]', `Redis cache invalidation skipped for ${fileId}:`, err instanceof Error ? err.message : String(err));
+   }
+}
+
 export async function updateFileContent(workspaceId: string, fileId: string, content: string): Promise<void> {
    const ydoc = new Y.Doc({ gc: false });
    ydoc.getText('monaco').insert(0, content);
@@ -263,12 +275,7 @@ export async function updateFileContent(workspaceId: string, fileId: string, con
    ydoc.destroy();
 
    await fileRepository.updateFileAndYjsState(fileId, content, yjsState, '{}');
-   try {
-      const { yjsStateCache } = await import('../utils/redisCache.js');
-      await yjsStateCache.delete(`${fileId}:history`).catch(logCatch('[WorkspaceFile] Cache delete skipped:'));
-   } catch (err: unknown) {
-      logDebug('[WorkspaceFile]', `Redis cache invalidation skipped for ${fileId}:`, err instanceof Error ? err.message : String(err));
-   }
+   await invalidateFileCache(fileId);
    const { applyRestoredContentToLiveDocs } = await import('../docsRegistry.js');
    await applyRestoredContentToLiveDocs(workspaceId, [{ fileId, content }]);
 }
@@ -276,6 +283,7 @@ export async function updateFileContent(workspaceId: string, fileId: string, con
 export async function deleteWorkspaceFile(workspaceId: string, fileId: string): Promise<void> {
    const filePath = await fileRepository.findFilePath(workspaceId, fileId);
    await fileRepository.deleteFile(fileId, workspaceId);
+   await invalidateFileCache(fileId);
    if (filePath) syncDeleteToTerminal(workspaceId, filePath).catch(logCatch('[WorkspaceFile] syncDeleteToTerminal skipped:'));
    getIO()?.to(`presence-${workspaceId}`).emit('file-tree-update');
    getIO()?.to(`presence-${workspaceId}`).emit('file-deleted', { fileId, workspaceId });
@@ -304,6 +312,8 @@ export async function resolveFileConflict(
       await client.query('BEGIN');
       await client.query('UPDATE files SET content = $1, updated_at = NOW() WHERE id = $2', [resolvedContent, fileId]);
       await client.query('COMMIT');
+
+      await invalidateFileCache(fileId);
 
       try {
          const { applyRestoredContentToLiveDocs } = await import('../docsRegistry.js');
