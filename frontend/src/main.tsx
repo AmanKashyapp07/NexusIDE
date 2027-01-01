@@ -49,15 +49,44 @@ loader.config({ monaco });
 
 createRoot(document.getElementById('root')!).render(
   <Sentry.ErrorBoundary
-    fallback={
-      <div style={{ padding: '2rem', fontFamily: 'sans-serif' }}>
-        <h2>Something went wrong.</h2>
-        <p>Please reload the page to continue.</p>
-        <button type="button" onClick={() => window.location.reload()}>
-          Reload
-        </button>
+    fallback={({ error, resetError }) => (
+      <div className="flex min-h-screen items-center justify-center bg-[#09090b] p-6 text-zinc-100">
+        <div className="w-full max-w-md rounded-2xl border border-zinc-800 bg-zinc-950 p-6 space-y-4">
+          <h2 className="text-lg font-semibold text-white">Something went wrong</h2>
+          <p className="text-sm text-zinc-400">
+            Please reload the page to continue.
+          </p>
+          {import.meta.env.DEV && error instanceof Error && (
+            <pre className="overflow-auto rounded-lg border border-rose-500/30 bg-rose-950/30 p-3 text-xs text-rose-300 whitespace-pre-wrap">
+              {error.message}
+            </pre>
+          )}
+          <div className="flex items-center gap-3 pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                resetError();
+                window.location.reload();
+              }}
+              className="rounded-lg bg-zinc-100 px-4 py-2 text-sm font-medium text-zinc-950 hover:bg-white cursor-pointer"
+            >
+              Reload
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                localStorage.removeItem('nexus_ide_token');
+                localStorage.removeItem('token');
+                window.location.href = '/ide/login';
+              }}
+              className="rounded-lg border border-zinc-700 px-4 py-2 text-sm font-medium text-zinc-200 hover:bg-zinc-900 cursor-pointer"
+            >
+              Reset Session
+            </button>
+          </div>
+        </div>
       </div>
-    }
+    )}
   >
     <App />
   </Sentry.ErrorBoundary>
