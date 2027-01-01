@@ -4,7 +4,7 @@
   "scripts": {
     "dev": "bash scripts/dev.sh",
     "dev:quick": "bash scripts/dev.sh --skip-deps",
-    "demo": "bash scripts/interview-preflight.sh --fix-ports --start",
+    "demo": "bash scripts/interview-preflight.sh --fix-ports --services --start",
     "demo:check": "bash scripts/interview-preflight.sh",
     "dev:backend": "cd backend && npm run dev",
     "dev:frontend": "cd frontend && npm run dev",

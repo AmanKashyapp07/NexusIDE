@@ -290,9 +290,9 @@ export NODE_ENV=development
 # ── Optional Observability Stack (Prometheus + Grafana) ──
 if [ "$START_OBSERVABILITY" = true ]; then
   if [ "$DOCKER_AVAILABLE" = true ]; then
-    info "Starting Prometheus & Grafana (docker compose --profile observability)…"
-    (cd "$SCRIPT_DIR" && docker compose --profile observability up -d)
-    ok "Observability stack started (Prometheus :9090, Grafana :3001)"
+    info "Starting MinIO, Prometheus & Grafana (docker compose --profile observability)…"
+    (cd "$SCRIPT_DIR" && docker compose --profile observability up -d minio prometheus grafana)
+    ok "Optional services started (MinIO :9000/:9001, Prometheus :9090, Grafana :3001)"
   else
     warn "Skipping --observability (Docker daemon is not running)."
   fi

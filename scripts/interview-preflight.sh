@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
 #  NexusIDE — Interview Day Anti-Fumble Preflight & Workspace Seeder
-#  Usage:  bash scripts/interview-preflight.sh [--fix-ports] [--typecheck] [--start]
+#  Usage:  bash scripts/interview-preflight.sh [--fix-ports] [--services] [--typecheck] [--start]
 #
 #  Verifies all services, env configs, Docker image, and DB schema, then
 #  seeds the demo accounts (`demo`, `collab`) and `Distributed-Systems-Demo`
@@ -23,6 +23,7 @@ warn() { echo -e "${YELLOW}[preflight] ⚠${RESET} $*"; }
 fail() { echo -e "${RED}[preflight] ✗${RESET} $*"; FAILURES=$((FAILURES + 1)); }
 
 FIX_PORTS=false
+START_SERVICES=false
 RUN_TYPECHECK=false
 AUTO_START=false
 FAILURES=0
@@ -30,10 +31,11 @@ FAILURES=0
 for arg in "$@"; do
   case "$arg" in
     --fix-ports) FIX_PORTS=true ;;
+    --services)  START_SERVICES=true ;;
     --typecheck) RUN_TYPECHECK=true ;;
     --start)     AUTO_START=true ;;
     --help|-h)
-      echo "Usage: bash scripts/interview-preflight.sh [--fix-ports] [--typecheck] [--start]"
+      echo "Usage: bash scripts/interview-preflight.sh [--fix-ports] [--services] [--typecheck] [--start]"
       exit 0
       ;;
   esac
@@ -117,6 +119,24 @@ if command -v redis-cli &>/dev/null && redis-cli -h "$REDIS_HOST_VAL" -p "$REDIS
   ok "Redis connected ($REDIS_HOST_VAL:$REDIS_PORT_VAL)"
 else
   fail "Redis not reachable at $REDIS_HOST_VAL:$REDIS_PORT_VAL"
+fi
+
+# 5a. Optionally start local MinIO, Prometheus, and Grafana via Docker Compose
+if [ "$START_SERVICES" = true ]; then
+  if command -v docker &>/dev/null && docker info &>/dev/null 2>&1; then
+    info "Starting MinIO, Prometheus, and Grafana containers..."
+    (cd "$SCRIPT_DIR" && docker compose --profile observability up -d minio prometheus grafana >/dev/null)
+    for _ in $(seq 1 20); do
+      if curl -fsS --max-time 1 "http://127.0.0.1:9000/minio/health/live" >/dev/null 2>&1 \
+        && curl -fsS --max-time 1 "http://127.0.0.1:9090/-/ready" >/dev/null 2>&1 \
+        && curl -fsS --max-time 1 "http://127.0.0.1:3001/api/health" >/dev/null 2>&1; then
+        break
+      fi
+      sleep 1
+    done
+  else
+    warn "Skipping --services (Docker daemon is not running)"
+  fi
 fi
 
 # 5b. MinIO / S3 Object Storage (optional; snapshots fall back to PostgreSQL BYTEA)
@@ -247,6 +267,11 @@ if [ "$FAILURES" -eq 0 ]; then
   echo "  1. Left Chrome Window:   http://localhost:5173/ide  (demo / test)"
   echo "  2. Right Incognito:      http://localhost:5173/ide  (collab / test) + DevTools Network tab open"
   echo "  3. Browser zoom:         125% · Do Not Disturb ON · Slack/mail closed"
+  if [ "$START_SERVICES" = true ]; then
+    echo "  4. MinIO Console:        http://localhost:9001  (nexus_admin / nexus_minio_password)"
+    echo "  5. Prometheus:           http://localhost:9090"
+    echo "  6. Grafana:              http://localhost:3001  (admin / admin)"
+  fi
   echo ""
   if [ "$AUTO_START" = true ]; then
     info "Starting NexusIDE servers (backend :4000 + frontend :5173)..."
