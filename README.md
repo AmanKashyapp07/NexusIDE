@@ -26,11 +26,11 @@ A multiplayer cloud IDE built for pair debugging, technical interviews, and zero
 
 ## By the Numbers
 
-| **0.26 ms** | **283.5×** | **31.9 ms** | **62.2×** | **61.3%** |
+| **0.27 ms** | **302.9×** | **29.9 ms** | **66.0×** | **61.3%** |
 | :---: | :---: | :---: | :---: | :---: |
-| Warm sandbox checkout *(vs `73.84 ms` cold)* | Faster pool allocation *(`n=25`)* | 10-client CRDT convergence *(200 edits)* | Faster Redis burst *(500 calls pipelined)* | Logical content dedup *(100-file Merkle DAG)* |
+| Warm sandbox checkout *(vs `82.30 ms` cold)* | Faster pool allocation *(`n=25`)* | 10-client CRDT convergence *(200 edits)* | Faster Redis burst *(500 calls pipelined)* | Logical content dedup *(100-file Merkle DAG)* |
 
-> *Measured locally on Apple M4 (`gitSha: 7ca841c`, **Dec 29, 2026**) with live Docker, Redis, and PostgreSQL. Exact workload boundaries are listed below.*
+> *Measured locally on Apple M4 (`gitSha: 031ab00`, **Jan 2, 2027**) with live Docker, Redis, and PostgreSQL. Exact workload boundaries are listed below.*
 
 ---
 
@@ -108,9 +108,12 @@ Open `http://localhost:5173/ide` in two tabs (normal + incognito) and sign in wi
 
 ```bash
 ./scripts/interview-preflight.sh  # Checks Docker, PG, Redis, MinIO, ports & seeds demo workspace
-npm run typecheck && npm run test:all   # 271 / 271 unit, integration & frontend tests (71 files)
-npm run test:e2e:smoke                  # 6 / 6 Playwright smoke flows
-./scripts/benchmark-update.sh           # Re-runs all 7 benchmarks & syncs verified snapshot
+npm run typecheck && npm run test:all && npm run test:stress  # 314 / 314 Vitest tests (93 files)
+npm run test:api                  # 52 / 52 Bruno HTTP requests (39 / 39 tests)
+npm run test:load && npm run test:load:ws  # k6 HTTP (p95 12.16 ms) & WS (p95 6.62 ms)
+npm run test:e2e:smoke            # Playwright smoke + a11y/layout zero-error guard
+docker compose -f docker-compose.yml -f docker-compose.chaos.yml --profile chaos up -d toxiproxy  # Optional chaos proxy
+./scripts/benchmark-update.sh     # Re-runs all 7 benchmarks & syncs verified snapshot
 ```
 
 ---
@@ -123,20 +126,20 @@ npm run test:e2e:smoke                  # 6 / 6 Playwright smoke flows
 | **Frontend** | React 19, TypeScript, Tailwind CSS v4, Monaco Editor, `xterm.js` (WebGL), Vite |
 | **Backend** | Node.js, Express 5, raw `ws`, Socket.IO, Yjs |
 | **Data & Infra** | PostgreSQL 16 (9 tables, 66 cols), Redis 7, MinIO/S3 (`BYTEA` fallback), Docker (`dockerode`) |
-| **Verification** | Vitest (`271` passing), `fast-check` fuzzing, Playwright (`6` smoke / `17` E2E specs), `tsx` benches |
+| **Verification** | Vitest (`314` passing, incl. raw-WS PTY security), Bruno (`52` assertions), `k6` load, Playwright (zero-error + a11y/layout + demo E2E), Toxiproxy chaos overlay |
 
-| Subsystem | Metric | Baseline | Measured *(Dec 29, 2026)* | Gain | Scope |
+| Subsystem | Metric | Baseline | Measured *(Jan 2, 2027)* | Gain | Scope |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Docker Pool** | Checkout (`n=25`) | `73.84 ms` cold | **`0.2605 ms`** warm | **`283.5×`** | Pop only; fallback `90.41 ms`, shell-ready `19.83 ms` (`n=5`) |
+| **Docker Pool** | Checkout (`n=25`) | `82.30 ms` cold | **`0.2717 ms`** warm | **`302.9×`** | Pop only; fallback `95.78 ms`, shell-ready `17.31 ms` (`n=5`) |
 | **Terminal Buffer** | `1,000` chunk framing | `1,000` frames | **`4` frames** | **`99.6%` drop** | Live WS loopback |
-| **Redis Buffer** | `500`-update burst (`n=5`) | `14.01 ms` seq | **`0.225 ms`** pipelined | **`62.2×`** | Redis RTT only |
-| **Redis → PG** | `50` edits coalescing | `50` INSERTs | **`1` row (`7.74 ms`)** | **`98.0%` fewer** | Live Redis + PG |
-| **PostgreSQL** | `100`-row batch INSERT | `0.1028 ms`/row | **`0.00421 ms`/row** | **`238K` rows/s** | Direct SQL pool |
-| **Merkle CAS** | `100`-file DAG / dedup | Full copy | **`0.0872 ms` / `61.32%`** | **`11,472` DAGs/s** | In-memory hash / logical bytes |
-| **CRDT Sync** | `2 / 5 / 10` clients | N/A | **`5.12 / 14.35 / 31.92 ms`** | Bit-for-bit | Loopback shared doc (`n=3`) |
+| **Redis Buffer** | `500`-update burst (`n=5`) | `14.09 ms` seq | **`0.2135 ms`** pipelined | **`66.0×`** | Redis RTT only (`98.49%` lower) |
+| **Redis → PG** | `50` edits coalescing | `50` INSERTs | **`1` row (`4.08 ms`)** | **`98.0%` fewer** | Live Redis + PG |
+| **PostgreSQL** | `100`-row batch INSERT | `0.1043 ms`/row | **`0.00321 ms`/row** | **`311K` rows/s** | Direct SQL pool |
+| **Merkle CAS** | `100`-file DAG / dedup | Full copy | **`0.0852 ms` / `61.34%`** | **`11,736` DAGs/s** | In-memory hash / logical bytes |
+| **CRDT Sync** | `2 / 5 / 10` clients | N/A | **`4.92 / 14.88 / 29.95 ms`** | Bit-for-bit | Live `WSSharedDoc` (`n=3`) |
 | **Cursor Codec** | `100`-user payload | `6,798 B` JSON | **`800 B`** packed | **`88.23%` smaller** | Tier D prototype *(unused; `7.28%` hash collision risk)* |
 
-Full raw JSONs & methodology: [benchmarks/BENCHMARK_REPORT.md](benchmarks/BENCHMARK_REPORT.md) · `gitSha: 7ca841c`
+Full raw JSONs & methodology: [benchmarks/BENCHMARK_REPORT.md](benchmarks/BENCHMARK_REPORT.md) · `gitSha: 031ab00`
 
 </details>
 
