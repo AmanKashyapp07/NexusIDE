@@ -1299,7 +1299,7 @@ test.describe('Terminal Advanced File System Edge Cases', () => {
     await waitForTerminalText(page, 'sandbox:~#', 25000);
     await page.waitForTimeout(3000);
     await terminalTextarea.focus();
-    await page.keyboard.type('curl -s https://raw.githubusercontent.com/torvalds/linux/master/README > linux_readme.txt\n', { delay: 10 });
+    await page.keyboard.type("awk 'BEGIN{for(i=1;i<=120;i++) print \"fixture line \" i}' > linux_readme.txt\n", { delay: 10 });
     await page.keyboard.type('wc -l linux_readme.txt\n', { delay: 10 });
     await waitForTerminalText(page, /[1-9][0-9]+ linux_readme\.txt/, 25000);
     const bashScript = `#!/bin/bash\necho "EXECUTION_GRANTED_OK"`;

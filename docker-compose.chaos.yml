@@ -1,0 +1,17 @@
+# Optional chaos/fault-injection overlay for NexusIDE.
+# Usage: docker compose -f docker-compose.yml -f docker-compose.chaos.yml --profile chaos up -d toxiproxy
+# Example latency toxic on Redis:
+#   docker exec nexuside-toxiproxy /toxiproxy-cli create -l 0.0.0.0:16379 -u redis:6379 redis_chaos
+#   docker exec nexuside-toxiproxy /toxiproxy-cli toxic add -t latency -a latency=250 -a jitter=50 redis_chaos
+services:
+  toxiproxy:
+    image: ghcr.io/shopify/toxiproxy:2.9.0
+    container_name: nexuside-toxiproxy
+    profiles: ["chaos"]
+    ports:
+      - "8474:8474"   # Toxiproxy control HTTP API
+      - "16379:16379" # Proxied Redis port
+      - "15432:15432" # Proxied PostgreSQL port
+    depends_on:
+      - redis
+      - postgres

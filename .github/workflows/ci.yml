@@ -140,7 +140,7 @@ jobs:
   e2e-smoke:
     name: Playwright E2E Smoke
     runs-on: ubuntu-latest
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'
     needs: [typecheck-and-unit, integration]
     services:
       postgres:
@@ -182,9 +182,15 @@ jobs:
 
       - name: Start servers and run E2E smoke tests
         run: |
-          (cd backend && npm run start) &
-          (cd frontend && npm run dev -- --port 5173) &
-          npx wait-on http://localhost:4000/api/auth/me http://localhost:5173/ide -t 30000 || sleep 5
+          (cd backend && npm run start) > /tmp/nexus-e2e-backend.log 2>&1 &
+          (cd frontend && npm run dev -- --port 5173) > /tmp/nexus-e2e-frontend.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4000/api/metrics >/dev/null 2>&1 && curl -fsS http://127.0.0.1:5173/ide/ >/dev/null 2>&1; then
+              echo "Servers ready"
+              break
+            fi
+            sleep 1
+          done
           npm run test:e2e:smoke
 
       - name: Upload Playwright artifacts on failure

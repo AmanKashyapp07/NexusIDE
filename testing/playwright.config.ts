@@ -22,12 +22,12 @@ export default defineConfig({
   projects: [
     {
       name: 'smoke',
-      testMatch: /(interview-demo|file-rename|timelapse)\.spec\.ts/,
+      testMatch: /(interview-demo|file-rename|timelapse|a11y-and-layout)\.spec\.ts/,
       use: { ...devices['Desktop Chrome'] },
     },
     {
       name: 'functional',
-      testMatch: /(interview-demo|file-rename|timelapse|live-preview|collaboration|terminal-lsp|e2e-security-penetration)\.spec\.ts/,
+      testMatch: /(interview-demo|file-rename|timelapse|live-preview|collaboration|terminal-lsp|e2e-security-penetration|a11y-and-layout)\.spec\.ts/,
       use: { ...devices['Desktop Chrome'] },
     },
     {

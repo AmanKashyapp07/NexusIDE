@@ -93,7 +93,7 @@ export async function login(page: Page, username: string, password?: string): Pr
     if (res.ok()) {
       const { token } = await res.json();
       await page.goto(`${APP_BASE_URL}/login`);
-      await page.evaluate((t) => { localStorage.setItem('nexus_ide_token', t); localStorage.setItem('token', t); }, token);
+      await page.evaluate((t) => { localStorage.setItem('nexus_ide_token', t); }, token);
       await page.goto(`${APP_BASE_URL}/dashboard`);
       await expect(page).toHaveURL(/\/dashboard/, { timeout: 20000 });
       return token;
@@ -141,7 +141,7 @@ export async function loginUser(page: Page, arg2: APIRequestContext | string, ar
   }
   const { token } = await loginRes.json();
   await page.goto(`${APP_BASE_URL}/login`, { waitUntil: 'domcontentloaded', timeout: 30000 });
-  await page.evaluate((t) => { localStorage.setItem('nexus_ide_token', t); localStorage.setItem('token', t); }, token);
+  await page.evaluate((t) => { localStorage.setItem('nexus_ide_token', t); }, token);
   await page.goto(`${APP_BASE_URL}/dashboard`, { waitUntil: 'domcontentloaded', timeout: 30000 });
   await expect(page).toHaveURL(/\/dashboard/, { timeout: 20000 });
   return token;
