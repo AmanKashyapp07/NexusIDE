@@ -4,17 +4,15 @@
  */
 export const getNexusToken = (): string => {
   if (typeof window === 'undefined') return '';
-  return localStorage.getItem('nexus_ide_token') || localStorage.getItem('token') || '';
+  return localStorage.getItem('nexus_ide_token') || '';
 };
 
 export const setNexusToken = (token: string): void => {
   if (typeof window === 'undefined') return;
   localStorage.setItem('nexus_ide_token', token);
-  localStorage.setItem('token', token);
 };
 
 export const removeNexusToken = (): void => {
   if (typeof window === 'undefined') return;
   localStorage.removeItem('nexus_ide_token');
-  localStorage.removeItem('token');
 };

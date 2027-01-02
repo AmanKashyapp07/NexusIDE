@@ -76,7 +76,6 @@ createRoot(document.getElementById('root')!).render(
               type="button"
               onClick={() => {
                 localStorage.removeItem('nexus_ide_token');
-                localStorage.removeItem('token');
                 window.location.href = '/ide/login';
               }}
               className="rounded-lg border border-zinc-700 px-4 py-2 text-sm font-medium text-zinc-200 hover:bg-zinc-900 cursor-pointer"
