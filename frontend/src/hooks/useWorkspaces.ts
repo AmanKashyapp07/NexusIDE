@@ -90,7 +90,7 @@ export function useWorkspaces(): UseWorkspacesReturn {
 
   const handleDelete = useCallback((ws: Workspace, userId: string) => {
     if (userId !== ws.owner_id) {
-      addToast('You are not Admin of this workspace', 'error');
+      addToast('Only the workspace owner can delete this workspace', 'error');
       return;
     }
     setDeletingWorkspace(ws);

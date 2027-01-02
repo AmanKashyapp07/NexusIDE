@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { X, Users, UserPlus, Loader2, Trash2, Shield, Mail } from 'lucide-react';
 import { apiUrl } from '../../lib/backendUrls';
 import { getNexusToken } from '../../lib/tokenStorage';
+import { useToast } from '../Toast/Toast';
 
 type CollaboratorRole = 'admin' | 'editor' | 'viewer';
 
@@ -61,6 +62,7 @@ const styles = {
 };
 
 export default function CollaboratorsModal({ workspaceId, userRole, isOpen, onClose }: CollaboratorsModalProps) {
+  const { addToast } = useToast();
   const [collaborators, setCollaborators] = useState<Collaborator[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [newCollabInput, setNewCollabInput] = useState('');
@@ -146,6 +148,7 @@ export default function CollaboratorsModal({ workspaceId, userRole, isOpen, onCl
       }
       
       setCollaborators(prev => prev.filter(c => c.id !== userId));
+      addToast('Member removed', 'success');
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -173,6 +176,7 @@ export default function CollaboratorsModal({ workspaceId, userRole, isOpen, onCl
       }
       
       setCollaborators(prev => prev.map(c => c.id === userId ? { ...c, role: newRole } : c));
+      addToast(`Role updated to ${newRole}`, 'success');
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {

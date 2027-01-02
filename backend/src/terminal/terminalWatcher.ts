@@ -225,8 +225,15 @@ export function startTerminalWatcher(
 
          for (const pathKey of deletedPaths) {
             const fileId = pathToId.get(pathKey);
-            if (fileId && !hasActiveYjsDoc(workspaceId, fileId)) {
+            const lastEntry = lastState.get(pathKey);
+            if (fileId && isInWriteCooldown(workspaceId, pathKey)) {
+               // Retain in lastState so the deletion is retried once write cooldown expires
+               continue;
+            }
+            if (fileId && lastEntry && lastEntry.inode !== '0') {
                await dbDeleteFile(fileId);
+               getIO()?.to(`presence-${workspaceId}`).emit('file-deleted', { fileId });
+               getIO()?.to(workspaceId).emit('file-deleted', { fileId });
                logDebug('[Watcher]', `Deleted file from DB: ${pathKey}`);
                changed = true;
             }

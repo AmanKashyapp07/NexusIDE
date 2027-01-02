@@ -311,7 +311,7 @@ export default function TerminalPanel({ workspaceId, userRole, isVisible, onCwdC
       <div className="flex h-7 shrink-0 items-center justify-between border-b border-white/[0.05] px-3 select-none">
         <div className="flex items-center gap-2">
           {userRole === 'viewer' && (
-            <span className="flex items-center gap-1.5 text-[11px] text-amber-400/80" title="Read-only mode">
+            <span className="flex items-center gap-1.5 text-[11px] text-amber-400/80" title="Restricted read-only shell (ls, cat, echo, pwd, grep, clear)">
               <Info size={12} />
               Read-only
             </span>

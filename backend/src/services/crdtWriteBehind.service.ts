@@ -12,6 +12,7 @@ import { fileRepository } from '../repositories/file.repository.js';
 import { withDistributedLock } from './distributedLock.service.js';
 import { deleteYjsStateFromCache } from '../utils/yjsCache.js';
 import { logCatch, logDebug, logError, logInfo } from './logger.service.js';
+import { metricsService } from './metrics.service.js';
 import { WRITE_BEHIND_CONSTANTS } from '../config/constants.js';
 import * as Y from 'yjs';
 
@@ -171,8 +172,11 @@ export class CrdtWriteBehindService {
       let flushedFiles = 0;
       let totalUpdates = 0;
 
+      let dirtyCount = 0;
       try {
          const dirtyFileIds = await this.redisClient.smembers(DIRTY_FILES_KEY);
+         dirtyCount = dirtyFileIds.length;
+         metricsService.setCrdtBufferDepth(dirtyCount);
          if (dirtyFileIds.length === 0) {
             return { flushedFiles: 0, totalUpdates: 0, elapsedMs: 0 };
          }
@@ -210,6 +214,7 @@ export class CrdtWriteBehindService {
 
             try {
                await this.insertFileUpdatesBatch(prepared.map(p => ({ fileId: p.fileId, update: p.update })));
+               metricsService.recordDbQueryExecuted();
                await Promise.all(prepared.map(async (p) => {
                   await this.redisClient.eval(ACK_FLUSH_SCRIPT, 2, p.bufferKey, DIRTY_FILES_KEY, String(p.count), p.fileId);
                   try {
@@ -233,6 +238,7 @@ export class CrdtWriteBehindService {
 
       const elapsedMs = Date.now() - startTime;
       if (totalUpdates > 0) {
+         metricsService.setCrdtBufferDepth(Math.max(0, dirtyCount - flushedFiles));
          logInfo('[CRDT Write-Behind]', `Flushed ${totalUpdates} updates across ${flushedFiles} files in ${elapsedMs}ms.`);
       }
 

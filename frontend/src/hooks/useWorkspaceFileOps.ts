@@ -72,7 +72,11 @@ export function useWorkspaceFileOps({
     try {
       const token = getNexusToken();
       const newFile = await apiCreateFile(token, workspaceId, { name, type, parent_id: parentId, language });
-      setFiles(prev => prev.map(f => (f.id === tempId ? newFile : f)));
+      setFiles(prev => {
+        const withoutTemp = prev.filter(f => f.id !== tempId);
+        if (withoutTemp.some(f => f.id === newFile.id)) return withoutTemp;
+        return [...withoutTemp, newFile].sort((a, b) => a.name.localeCompare(b.name));
+      });
       broadcastFileTreeUpdate();
       if (type === 'file') navigateRef.current(`/${urlWorkspaceId}/${newFile.id}`);
     } catch (err) {

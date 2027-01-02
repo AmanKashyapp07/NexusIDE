@@ -71,6 +71,21 @@ export default function SnapshotPanel({ workspaceId, userRole, onClose, onCreate
 
   useEffect(() => { fetchSnapshots(); }, [fetchSnapshots]);
 
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (labelInputOpen) {
+        setLabelInputOpen(false);
+      } else if (restoreConfirm) {
+        setRestoreConfirm(false);
+      } else {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [labelInputOpen, restoreConfirm, onClose]);
+
   const snapshotFilesCacheRef = useRef<Map<string, SnapshotFile[]>>(new Map());
   const abortControllerRef = useRef<AbortController | null>(null);
 
@@ -128,6 +143,10 @@ export default function SnapshotPanel({ workspaceId, userRole, onClose, onCreate
         if (onRestored) {
           onRestored();
         } else {
+          sessionStorage.setItem(
+            'nexus_pending_toast',
+            JSON.stringify({ message: `Workspace restored to snapshot: "${selectedSnapshot.label}"`, type: 'success' })
+          );
           window.location.reload();
         }
       }
@@ -309,7 +328,7 @@ export default function SnapshotPanel({ workspaceId, userRole, onClose, onCreate
                         {userRole === 'admin' && restoreConfirm && (
                           <div className="flex items-center gap-2 ml-4">
                             <AlertTriangle size={12} className="text-amber-400 shrink-0" />
-                            <span className="text-[11px] text-amber-400">This will overwrite live files.</span>
+                            <span className="text-[11px] text-amber-400">Overwrites live files &amp; removes post-snapshot files.</span>
                             <button onClick={handleRestore} disabled={restoring} className={styles.confirmRestoreBtn}>
                               {restoring ? <Loader2 size={11} className="animate-spin" /> : <RotateCcw size={11} />}
                               Confirm Restore

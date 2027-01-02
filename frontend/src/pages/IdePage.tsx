@@ -109,14 +109,27 @@ function IdePage() {
     addToast,
   });
 
+  const connectionStatusRef = useRef<ConnectionStatus>('connecting');
   const handleConnectionStatusChange = useCallback((status: ConnectionStatus) => {
-    setConnectionStatus((prev) => {
-      if (prev !== status) {
-        if (status === 'connected') addToast('Editor synchronized with workspace.', 'success');
-        else if (status === 'disconnected') addToast('Connection lost. Retrying...', 'error');
-      }
-      return status;
-    });
+    const prev = connectionStatusRef.current;
+    if (prev !== status) {
+      connectionStatusRef.current = status;
+      setConnectionStatus(status);
+      if (status === 'connected') addToast('Editor synchronized with workspace.', 'success');
+      else if (status === 'disconnected') addToast('Connection lost. Retrying...', 'error');
+    }
+  }, [addToast]);
+
+  useEffect(() => {
+    const raw = sessionStorage.getItem('nexus_pending_toast');
+    if (!raw) return;
+    sessionStorage.removeItem('nexus_pending_toast');
+    try {
+      const parsed = JSON.parse(raw) as { message?: string; type?: 'success' | 'error' | 'info' };
+      if (parsed.message) addToast(parsed.message, parsed.type || 'success');
+    } catch {
+      // Ignore malformed transient toast payload
+    }
   }, [addToast]);
 
   const handleAwarenessChange = useCallback((users: Array<{ name: string; color: string; id?: string }>) => {
@@ -141,12 +154,15 @@ function IdePage() {
     navigateRef.current('/login');
   }, []);
 
+  const activeFileIdRef = useRef<string | null>(activeFileId);
+  activeFileIdRef.current = activeFileId;
+
   const handleJumpToUser = useCallback((userId: string, fileId: string | null) => {
-    if (fileId) {
-      if (fileId !== activeFileId) navigate(`/${urlWorkspaceId}/${fileId}`);
-      setJumpToUserId(userId);
-      setIsActiveMembersOpen(false);
+    if (fileId && fileId !== activeFileId) {
+      navigate(`/${urlWorkspaceId}/${fileId}`);
     }
+    setJumpToUserId(userId);
+    setIsActiveMembersOpen(false);
   }, [activeFileId, navigate, urlWorkspaceId]);
 
   useEffect(() => {
@@ -180,11 +196,18 @@ function IdePage() {
     presenceSocketRef.current = socket;
 
     socket.on('connect', () => {
+      connectionStatusRef.current = 'connected';
       setConnectionStatus('connected');
       socket.emit('join-workspace', { workspaceId: urlWorkspaceId });
+      if (activeFileIdRef.current) {
+        socket.emit('active-file-change', { activeFileId: activeFileIdRef.current });
+      }
       fetchFiles(urlWorkspaceId);
     });
-    socket.on('disconnect', () => setConnectionStatus('disconnected'));
+    socket.on('disconnect', () => {
+      connectionStatusRef.current = 'disconnected';
+      setConnectionStatus('disconnected');
+    });
     socket.on('workspace-presence-update', (users: CollaboratorPresence[]) => setActiveCollaborators(users));
     socket.on('file-created', ({ file }: { file: AppFile }) => {
       if (file) {
@@ -210,7 +233,7 @@ function IdePage() {
     });
 
     return () => { socket.off(); socket.disconnect(); presenceSocketRef.current = null; };
-  }, [urlWorkspaceId, user?.id, fetchFiles, activeFileId, addToast]);
+  }, [urlWorkspaceId, user?.id, fetchFiles, addToast]);
 
   useEffect(() => {
     if (presenceSocketRef.current && activeFileId) {
@@ -219,7 +242,7 @@ function IdePage() {
   }, [activeFileId, urlWorkspaceId]);
 
   useEffect(() => {
-    if (!workspaceId || !activeFileId) return;
+    if (!workspaceId || !activeFileId || activeFileId.startsWith('temp_')) return;
     const loadAuthorMap = async () => {
       try {
         const token = getNexusToken();

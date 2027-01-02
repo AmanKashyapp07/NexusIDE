@@ -92,7 +92,7 @@ export function useBlameAnnotations({
   }, [onBlameToggle]);
 
   useEffect(() => {
-    if (!showBlame || !workspaceId || !fileId) return;
+    if (!showBlame || !workspaceId || !fileId || fileId.startsWith('temp_')) return;
 
     let isMounted = true;
     const token = getNexusToken();

@@ -6,7 +6,7 @@
  */
 
 import * as Y from 'yjs';
-import { syncFileToTerminal } from '../terminal/terminalHandler.js';
+import { syncFileToTerminal, syncDeleteToTerminal } from '../terminal/terminalHandler.js';
 import { getIO } from '../socket.js';
 import { snapshotRepository, SnapshotEntity } from '../repositories/snapshot.repository.js';
 import { fileRepository } from '../repositories/file.repository.js';
@@ -182,6 +182,10 @@ export async function restoreSnapshot(workspaceId: string, snapshotId: string): 
          liveFiles.filter(r => r.type === 'file').map(r => [r.path, r.id])
       );
 
+      const snapPaths = new Set(snapFiles.map(sf => sf.path));
+      const extraLiveFiles = liveFiles.filter(r => r.type === 'file' && !snapPaths.has(r.path));
+      const extraFileIds = extraLiveFiles.map(f => f.id);
+
       const restoredFilesData: { fileId: string; content: string }[] = [];
       const filesToSyncToTerminal: { fileId: string; content: string }[] = [];
       const targetFileIds: string[] = [];
@@ -243,6 +247,14 @@ export async function restoreSnapshot(workspaceId: string, snapshotId: string): 
          }
       }
 
+      // Single batched DELETE for files added after the snapshot (exact-tree restore)
+      if (extraFileIds.length > 0) {
+         await client.query(
+            'DELETE FROM files WHERE workspace_id = $1 AND id = ANY($2::uuid[])',
+            [workspaceId, extraFileIds]
+         );
+      }
+
       // Single batched DELETE for all restored file update logs
       if (targetFileIds.length > 0) {
          await client.query('DELETE FROM file_updates WHERE file_id = ANY($1::uuid[])', [targetFileIds]);
@@ -252,11 +264,12 @@ export async function restoreSnapshot(workspaceId: string, snapshotId: string): 
       await client.query('COMMIT');
 
       // Invalidate Redis caches in parallel AFTER commit so DB locks aren't held during network I/O
+      const cacheIdsToInvalidate = [...targetFileIds, ...extraFileIds];
       try {
          const { fileContentCache, workspaceTreeCache } = await import('../utils/redisCache.js');
          await Promise.all([
             workspaceTreeCache.delete(workspaceId),
-            ...targetFileIds.flatMap(id => [
+            ...cacheIdsToInvalidate.flatMap(id => [
                deleteYjsStateFromCache(id).catch(logCatch('[Snapshot] deleteYjsStateFromCache skipped:')),
                fileContentCache.delete(id).catch(logCatch('[Snapshot] fileContentCache delete skipped:'))
             ])
@@ -267,6 +280,9 @@ export async function restoreSnapshot(workspaceId: string, snapshotId: string): 
 
       for (const f of filesToSyncToTerminal) {
          syncFileToTerminal(workspaceId, f.fileId, f.content).catch(logCatch('[Snapshot] Terminal file sync skipped:'));
+      }
+      for (const extra of extraLiveFiles) {
+         syncDeleteToTerminal(workspaceId, extra.path).catch(logCatch('[Snapshot] Terminal file delete sync skipped:'));
       }
 
       getIO()?.to(`presence-${workspaceId}`).emit('snapshot-restored', { 

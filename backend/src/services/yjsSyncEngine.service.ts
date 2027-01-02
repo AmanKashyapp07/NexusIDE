@@ -20,6 +20,7 @@ import { publishYjsUpdate, publishYjsAwareness } from './redisAdapter.service.js
 import { withDistributedLock } from './distributedLock.service.js';
 import { AdaptivePersistenceDebouncer } from './adaptiveDebouncer.service.js';
 import { crdtWriteBehindService } from './crdtWriteBehind.service.js';
+import { metricsService } from './metrics.service.js';
 import { featureFlags } from '../config/featureFlags.js';
 import type { AuthorInfo } from '../types/cache.types.js';
 
@@ -180,6 +181,7 @@ export class WSSharedDoc extends Y.Doc {
       // Fan-out, write-behind buffer, and debounced save only for local origins
       // (avoids duplicate writes and DB saves on peer pods receiving updates from Redis Pub/Sub).
       if (origin !== 'redis') {
+         metricsService.recordCrdtUpdateProcessed();
          publishYjsUpdate(this.name, update).catch(logCatch('[Yjs] Update publish skipped:'));
          crdtWriteBehindService.bufferCrdtUpdate(this.fileId, update).catch(logCatch('[Yjs] Write-behind buffer skipped:'));
          if (this.dbLoaded) {
@@ -203,6 +205,7 @@ export class WSSharedDoc extends Y.Doc {
          
          await withDistributedLock(`lock:file:${this.fileId}:save`, 8000, async () => {
             await fileRepository.updateFileAndYjsState(this.fileId, content, state, JSON.stringify(authorMapJson));
+            metricsService.recordDbQueryExecuted();
             
             // Flush any remaining buffered updates from Redis Write-Behind Queue
             await crdtWriteBehindService.flushFileBuffer(this.fileId).catch(logCatch('[Save] Write-behind flush skipped:'));
